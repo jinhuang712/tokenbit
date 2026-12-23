@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokenbit：看清 AI 订阅还剩多少</title>
+<meta name="description" content="安静的桌面应用，读取 Claude Code、Codex、Antigravity 和 OpenCode 的本机日志，显示额度、Token、估值和速度。">
+<meta name="theme-color" content="#e9ecf0">
+<link rel="canonical" href="https://project.huangjin.online/tokenbit/zh-CN/">
+<link rel="alternate" hreflang="en" href="https://project.huangjin.online/tokenbit/">
+<link rel="alternate" hreflang="zh-CN" href="https://project.huangjin.online/tokenbit/zh-CN/">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tokenbit：看清 AI 订阅还剩多少">
+<meta property="og:description" content="安静的桌面应用，读取 Claude Code、Codex、Antigravity 和 OpenCode 的本机日志，显示额度、Token、估值和速度。">
+<meta property="og:url" content="https://project.huangjin.online/tokenbit/zh-CN/">
+<meta property="og:image" content="https://project.huangjin.online/tokenbit/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<script src="../page.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="wrap">
+  <header class="top">
+    <a class="name" href="./"><img src="../icon.svg" width="28" height="28" alt="">Tokenbit</a>
+    <a href="https://github.com/jinhuang712/tokenbit/blob/main/GUIDE_CN.md">使用指南</a>
+    <a href="https://github.com/jinhuang712/tokenbit">GitHub</a>
+    <a href="../" lang="en">English</a>
+  </header>
+
+  <main id="main">
+    <div class="hero">
+      <div>
+        <h1>看清 AI 订阅还剩多少</h1>
+        <p>每份额度还剩多少，什么时候重置，用掉了多少。都在菜单栏和一个安静的窗口里。</p>
+        <div class="actions">
+          <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.0/tokenbit-0.1.0.dmg">下载 Mac 版</a>
+          <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.0/tokenbit-setup-0.1.0-amd64.exe">Windows 试用版</a>
+        </div>
+        <ul class="reads" aria-label="读取这些工具的日志"><li><img src="../logos/openai.svg" alt="Codex" title="Codex"></li><li><img src="../logos/claude.svg" alt="Claude Code" title="Claude Code"></li><li><img src="../logos/antigravity.svg" alt="Antigravity" title="Antigravity"></li><li><img src="../logos/opencode.svg" alt="OpenCode" title="OpenCode"></li><li><img src="../logos/gemini.svg" alt="Gemini CLI" title="Gemini CLI"></li></ul>
+      </div>
+      <div class="menu">
+        <div class="bar" aria-hidden="true">
+          <span class="lit"><svg viewBox="0 0 15 15" fill="currentColor"><g opacity=".3"><path d="M1 1h3.6v3.6H1zM1 5.7h3.6v3.6H1z"/></g><g opacity=".55"><path d="M5.7 1h3.6v3.6H5.7zM5.7 5.7h3.6v3.6H5.7z"/></g><path d="M10.4 1H14v3.6h-3.6zM10.4 5.7H14v3.6h-3.6zM1 10.4h3.6V14H1zM5.7 10.4h3.6V14H5.7zM10.4 10.4H14V14h-3.6z"/></svg></span>
+          <span>周二 16:40</span>
+        </div>
+        <picture><source media="(prefers-reduced-motion: reduce)" srcset="../pictures/menu-bar-zh.png"><img class="panel" src="../pictures/menu-bar-zh.gif" width="672" height="916" alt="菜单栏面板：ChatGPT、Claude、Google AI Ultra 和 OpenCode Go 的余量，以及今天的 Token"></picture>
+      </div>
+    </div>
+
+    <fieldset class="pages">
+      <legend class="skip">Tokenbit 的页面</legend>
+      <input type="radio" name="page" id="overview" checked>
+      <input type="radio" name="page" id="models">
+      <input type="radio" name="page" id="speed">
+      <input type="radio" name="page" id="cycles">
+      <input type="radio" name="page" id="report">
+      <input type="radio" name="page" id="plan">
+      <div class="tabs"><label for="overview"><img class="glyph" src="../glyphs/overview.svg" alt="">总览</label><label for="models"><img class="glyph" src="../glyphs/model.svg" alt="">模型</label><label for="speed"><img class="glyph" src="../glyphs/gauge.svg" alt="">速度</label><label for="cycles"><img class="glyph" src="../glyphs/cycle.svg" alt="">周期账本</label><label for="report"><img class="glyph" src="../glyphs/report.svg" alt="">报告</label><label for="plan"><img class="glyph" src="../glyphs/card.svg" alt="">单份订阅</label></div>
+      <div class="page overview">
+        <p>还剩多少，用了多少。琥珀色表示按目前的速度，可能在重置前用完。</p>
+        <div class="shot"><picture><source media="(prefers-reduced-motion: reduce)" srcset="../pictures/overview-zh.png"><img src="../pictures/overview-zh.gif" width="2260" height="1520" alt="总览，示例数据"></picture></div>
+      </div>
+      <div class="page models">
+        <p>哪些模型在干活，逐日用量，以及同样的 Token 按 API 价格要花多少钱。</p>
+        <div class="shot"><picture><source media="(prefers-reduced-motion: reduce)" srcset="../pictures/models-zh.png"><img src="../pictures/models-zh.gif" width="2260" height="1520" alt="模型分析，示例数据" loading="lazy"></picture></div>
+      </div>
+      <div class="page speed">
+        <p>每个模型每秒输出多少 Token，按日志里的时间算。</p>
+        <div class="shot"><img src="../pictures/speed-zh.png" width="2260" height="1520" alt="模型速度，示例数据" loading="lazy"></div>
+      </div>
+      <div class="page cycles">
+        <p>一份订阅按 API 价格值多少，已经用掉多少。</p>
+        <div class="shot"><img src="../pictures/cycles-zh.png" width="2260" height="1520" alt="周期账本，示例数据" loading="lazy"></div>
+      </div>
+      <div class="page report">
+        <p>这一周和前一周的同一段时间放在一起。</p>
+        <div class="shot"><img src="../pictures/report-zh.png" width="2260" height="1520" alt="报告，示例数据" loading="lazy"></div>
+      </div>
+      <div class="page plan">
+        <p>一份订阅的全部信息：价值、额度和各个模型。</p>
+        <div class="shot"><img src="../pictures/claude-zh.png" width="2260" height="1520" alt="Claude 订阅的页面，示例数据" loading="lazy"></div>
+      </div>
+    </fieldset>
+
+    <section class="warn">
+      <div class="quota" role="img" aria-label="ChatGPT 7 天额度：周二剩 34%，周四可能用完，周五重置">
+        <svg viewBox="0 0 254 254" aria-hidden="true"><g class="off"><rect x="0" y="0" width="46" height="46" rx="4"/><rect x="52" y="0" width="46" height="46" rx="4"/><rect x="104" y="0" width="46" height="46" rx="4"/><rect x="156" y="0" width="46" height="46" rx="4"/><rect x="208" y="0" width="46" height="46" rx="4"/><rect x="0" y="52" width="46" height="46" rx="4"/><rect x="52" y="52" width="46" height="46" rx="4"/><rect x="104" y="52" width="46" height="46" rx="4"/><rect x="156" y="52" width="46" height="46" rx="4"/><rect x="208" y="52" width="46" height="46" rx="4"/><rect x="0" y="104" width="46" height="46" rx="4"/><rect x="52" y="104" width="46" height="46" rx="4"/><rect x="104" y="104" width="46" height="46" rx="4"/><rect x="156" y="104" width="46" height="46" rx="4"/><rect x="208" y="104" width="46" height="46" rx="4"/><rect x="0" y="156" width="46" height="46" rx="4"/><rect x="52" y="156" width="46" height="46" rx="4"/><rect x="104" y="156" width="46" height="46" rx="4"/><rect x="156" y="156" width="46" height="46" rx="4"/><rect x="208" y="156" width="46" height="46" rx="4"/><rect x="0" y="208" width="46" height="46" rx="4"/><rect x="52" y="208" width="46" height="46" rx="4"/><rect x="104" y="208" width="46" height="46" rx="4"/><rect x="156" y="208" width="46" height="46" rx="4"/><rect x="208" y="208" width="46" height="46" rx="4"/></g><g><rect class="on" style="--i:24;--left:1.00" x="0" y="208" width="46" height="46" rx="4"/><rect class="on" style="--i:23;--left:1.00" x="52" y="208" width="46" height="46" rx="4"/><rect class="on" style="--i:22;--left:1.00" x="104" y="208" width="46" height="46" rx="4"/><rect class="on" style="--i:21;--left:1.00" x="156" y="208" width="46" height="46" rx="4"/><rect class="on" style="--i:20;--left:1.00" x="208" y="208" width="46" height="46" rx="4"/><rect class="on" style="--i:19;--left:1.00" x="0" y="156" width="46" height="46" rx="4"/><rect class="on" style="--i:18;--left:1.00" x="52" y="156" width="46" height="46" rx="4"/><rect class="on" style="--i:17;--left:1.00" x="104" y="156" width="46" height="46" rx="4"/><rect class="on" style="--i:16;--left:0.50" x="156" y="156" width="46" height="46" rx="4"/><rect class="on" style="--i:15;--left:0.00" x="208" y="156" width="46" height="46" rx="4"/><rect class="on" style="--i:14;--left:0.00" x="0" y="104" width="46" height="46" rx="4"/><rect class="on" style="--i:13;--left:0.00" x="52" y="104" width="46" height="46" rx="4"/><rect class="on" style="--i:12;--left:0.00" x="104" y="104" width="46" height="46" rx="4"/><rect class="on" style="--i:11;--left:0.00" x="156" y="104" width="46" height="46" rx="4"/><rect class="on" style="--i:10;--left:0.00" x="208" y="104" width="46" height="46" rx="4"/><rect class="on" style="--i:9;--left:0.00" x="0" y="52" width="46" height="46" rx="4"/><rect class="on" style="--i:8;--left:0.00" x="52" y="52" width="46" height="46" rx="4"/><rect class="on" style="--i:7;--left:0.00" x="104" y="52" width="46" height="46" rx="4"/><rect class="on" style="--i:6;--left:0.00" x="156" y="52" width="46" height="46" rx="4"/><rect class="on" style="--i:5;--left:0.00" x="208" y="52" width="46" height="46" rx="4"/><rect class="on" style="--i:4;--left:0.00" x="0" y="0" width="46" height="46" rx="4"/><rect class="on" style="--i:3;--left:0.00" x="52" y="0" width="46" height="46" rx="4"/><rect class="on" style="--i:2;--left:0.00" x="104" y="0" width="46" height="46" rx="4"/><rect class="on" style="--i:1;--left:0.00" x="156" y="0" width="46" height="46" rx="4"/><rect class="on" style="--i:0;--left:0.00" x="208" y="0" width="46" height="46" rx="4"/></g></svg>
+        <p><b data-share="34">34</b>%</p>
+      </div>
+      <div>
+        <h2>用完之前，先提醒你</h2>
+        <p class="lead">每份额度是一个 25 格的方块。按目前的速度会在重置前用完时，它变成琥珀色。</p>
+        <ol class="track" aria-hidden="true">
+          <li><i></i><b>周二 16:40</b>现在</li>
+          <li class="end"><img class="glyph amber" src="../glyphs/hourglass.svg" alt=""><b>周四 17:05</b>可能用完</li>
+          <li><img class="glyph" src="../glyphs/clock.svg" alt=""><b>周五 18:40</b>重置</li>
+        </ol>
+      </div>
+    </section>
+
+    <section>
+      <h2>只读已经存在的记录</h2>
+      <p class="lead">不用代理，不装钩子，不注册账号。</p>
+      <div class="flow">
+        <table>
+        <thead><tr><td></td><th scope="col">用量</th><th scope="col">额度</th></tr></thead>
+        <tbody>
+        <tr><th scope="row"><img class="logo" src="../logos/openai.svg" alt="">Codex</th><td><img class="glyph" src="../glyphs/log.svg" alt="">会话日志</td><td><img class="glyph" src="../glyphs/log.svg" alt="">日志或你的登录</td></tr>
+        <tr><th scope="row"><img class="logo" src="../logos/claude.svg" alt="">Claude Code</th><td><img class="glyph" src="../glyphs/log.svg" alt="">会话日志</td><td><img class="glyph" src="../glyphs/status-line.svg" alt="">你的状态栏</td></tr>
+        <tr><th scope="row"><img class="logo" src="../logos/antigravity.svg" alt="">Antigravity</th><td><img class="glyph" src="../glyphs/chat.svg" alt="">会话记录</td><td><img class="glyph" src="../glyphs/login.svg" alt="">你的登录</td></tr>
+        <tr><th scope="row"><img class="logo" src="../logos/opencode.svg" alt="">OpenCode</th><td><img class="glyph" src="../glyphs/database.svg" alt="">它的数据库</td><td><img class="glyph" src="../glyphs/key.svg" alt="">你的 Go 密钥</td></tr>
+        <tr><th scope="row"><img class="logo" src="../logos/gemini.svg" alt="">Gemini CLI</th><td><img class="glyph" src="../glyphs/log.svg" alt="">会话日志</td><td>无</td></tr>
+        </tbody>
+        </table>
+        <img src="../drawings/into.svg" width="150" height="300" alt="">
+        <img class="mark" src="../icon.svg" width="88" height="88" alt="Tokenbit">
+        <img src="../drawings/out.svg" width="100" height="300" alt="">
+        <ul><li><img class="glyph" src="../glyphs/menu-bar.svg" alt="">菜单栏</li><li><img class="glyph" src="../glyphs/window.svg" alt="">窗口</li><li><img class="glyph" src="../glyphs/agent.svg" alt="">你的 Agent</li></ul>
+      </div>
+    </section>
+
+    <section class="two">
+      <div>
+        <h2>你同意之前，什么都不会发出去</h2>
+        <div class="wire">
+          <figure><img src="../drawings/computer.svg" width="150" height="100" alt=""><figcaption>这台电脑</figcaption></figure>
+          <i></i>
+          <label class="switch"><input type="checkbox" aria-label="额度查询"><b class="knob" title="拨一下开关"></b><span>额度查询</span></label>
+          <i></i>
+          <figure><img src="../drawings/service.svg" width="150" height="100" alt=""><figcaption>订阅的服务</figcaption></figure>
+        </div>
+        <p class="state" aria-live="polite"><span class="no">关着：什么都不发。</span><span class="yes">打开：只向这家服务查你的额度。</span></p>
+        <ul class="hints"><li><img class="glyph" src="../glyphs/login.svg" alt=""><span>用工具已有的登录</span></li><li><img class="glyph" src="../glyphs/no-server.svg" alt=""><span>没有我们的服务器</span></li><li><img class="glyph" src="../glyphs/no-telemetry.svg" alt=""><span>不收集遥测</span></li><li><img class="glyph" src="../glyphs/no-prompts.svg" alt=""><span>不存对话内容</span></li></ul>
+      </div>
+      <div>
+        <h2>它看不到的，会告诉你</h2>
+        <div class="wire">
+          <figure><img src="../drawings/computer.svg" width="150" height="100" alt=""><figcaption>这台电脑<small>Token 和额度</small></figcaption></figure>
+          <i class="on"></i>
+          <figure class="shared"><img src="../drawings/quota.svg" width="90" height="90" alt=""><figcaption>同一份额度</figcaption></figure>
+          <i class="back"></i>
+          <figure><img src="../drawings/other-computer.svg" width="150" height="100" alt=""><figcaption>另一台电脑<small>只有额度</small></figcaption></figure>
+        </div>
+        <ul class="hints"><li><img class="glyph" src="../glyphs/price.svg" alt=""><span>估值按 API 价格计算，不是账单。</span></li><li><img class="glyph" src="../glyphs/report.svg" alt=""><span><a href="https://github.com/jinhuang712/tokenbit/blob/main/SOURCES.md">每个数字怎么来的</a></span></li></ul>
+      </div>
+    </section>
+
+    <section>
+      <h2>直接问你的 Agent</h2>
+      <p class="lead">用你自己的话问，它去 Tokenbit 里查。</p>
+      <fieldset class="asks">
+      <legend class="skip">可以问 Agent 的问题</legend>
+      <input type="radio" name="ask" id="ask-left" checked>
+      <input type="radio" name="ask" id="ask-most">
+      <input type="radio" name="ask" id="ask-slower">
+      <div class="questions"><label for="ask-left"><img class="glyph" src="../glyphs/overview.svg" alt="">Claude 还剩多少？</label><label for="ask-most"><img class="glyph" src="../glyphs/model.svg" alt="">这周哪个模型干得最多？</label><label for="ask-slower"><img class="glyph" src="../glyphs/gauge.svg" alt="">Opus 变慢了吗？</label></div>
+      <div class="answers">
+        <div class="answer" data-ask="left">
+          <p class="who"><img class="glyph pale" src="../glyphs/agent.svg" alt="">你的 Agent</p>
+          <div class="reply"><div class="pic side"><img src="../drawings/answer-left.svg" width="120" height="120" alt=""><p><b>51</b>%</p><p><img class="glyph pale" src="../glyphs/clock.svg" alt="">周四 09:40</p></div><p class="said">本周还剩 51%，按目前的速度够用。周四 09:40 重置。</p></div>
+        </div>
+        <div class="answer" data-ask="most">
+          <p class="who"><img class="glyph pale" src="../glyphs/agent.svg" alt="">你的 Agent</p>
+          <div class="reply"><div class="pic"><img src="../drawings/answer-most.svg" width="297" height="20" alt=""><p><b>25.7</b>%</p><p><img class="glyph pale" src="../glyphs/price.svg" alt="">$88.49</p></div><p class="said">Claude Opus 5.6，占全部 Token 的四分之一。按 API 价格要 88 美元。</p></div>
+        </div>
+        <div class="answer" data-ask="slower">
+          <p class="who"><img class="glyph pale" src="../glyphs/agent.svg" alt="">你的 Agent</p>
+          <div class="reply"><div class="pic pair"><p>上周</p><img src="../drawings/answer-before.svg" width="165" height="20" alt=""><p><b>139</b></p><p>这周</p><img src="../drawings/answer-now.svg" width="165" height="20" alt=""><p><b>133</b></p></div><p class="said">慢了一点：每秒 133 个 Token，上周同一时段是 139 个。</p></div>
+        </div>
+      </div>
+      </fieldset>
+      <h3 class="once">第一次先告诉它</h3>
+      <div class="line say"><img class="glyph" src="../glyphs/chat.svg" alt=""><p class="words">运行 <code>tokenbit help</code>，以后我问 AI 用量和额度就用它。</p><button type="button" data-copy="已复制">复制</button></div>
+    </section>
+
+    <section class="install" id="install">
+      <h2>安装</h2>
+      <h3>macOS 13 或更新版本</h3>
+      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash</code><button type="button" data-copy="已复制">复制</button></div>
+      <ul class="hints"><li><img class="glyph" src="../glyphs/folder.svg" alt=""><span>放进「应用程序」</span></li><li><img class="glyph" src="../glyphs/agent.svg" alt=""><span>附带给 Agent 用的命令</span></li><li><img class="glyph" src="../glyphs/sync.svg" alt=""><span>再运行一次就是更新</span></li></ul>
+      <p>没有经过 Apple 公证。用磁盘映像时，打开方法见 <a href="https://github.com/jinhuang712/tokenbit/blob/main/README_CN.md#安装">README</a>。</p>
+      <h3>Windows x64 试用版</h3>
+      <ul class="hints"><li><img class="glyph" src="../glyphs/package.svg" alt=""><span><a href="https://github.com/jinhuang712/tokenbit/releases/latest">安装程序</a></span></li><li><img class="glyph" src="../glyphs/shield.svg" alt=""><span>没有签名，SmartScreen 可能会询问</span></li></ul>
+      <p>只有 macOS 有：菜单栏、开机启动，以及 ChatGPT 和 Google AI Ultra 的额度查询。</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Tokenbit 0.1.0 以 <a href="https://github.com/jinhuang712/tokenbit/blob/main/LICENSE">MIT 许可</a>开源，作者<a href="https://huangjin.online/">黄锦</a>。图中为示例数据。给 Agent 的参考在 <a href="https://github.com/jinhuang712/tokenbit/blob/main/CLI.md">CLI.md</a>。</p>
+    <p>图标归各自所有者。Tokenbit 与 OpenAI、Anthropic、Google 和 OpenCode 没有从属关系。</p>
+  </footer>
+</div>
+</body>
+</html>
