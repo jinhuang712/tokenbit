@@ -2,6 +2,18 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.2 — 2026-12-23
+
+### Changed
+
+- **The overview is one long page.** Daily usage and activity each have the whole width, and the page scrolls as one, while the time range and the sidebar stay in place.
+- **Activity shows a year**, with a square for each day with use and a dot for each day without. Beside its title stand the days with use and those in a row. Point at a day to read its tokens and the tools that used them.
+- **Activity moves.** The squares grow from the first day to today when the page opens, and a ring goes out from today when a refresh brings more.
+
+### Fixed
+
+- **A quota that has reset no longer shows its old percentage in the window.** It says that the window has reset until there is a new reading, as the menu bar panel does.
+
 ## 0.1.1 — 2026-12-23
 
 ### Changed

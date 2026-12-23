@@ -167,14 +167,14 @@ func TestScaleAndHeat(t *testing.T) {
 	}
 	days := overviewDays()
 	weeks := pnWholeWeeks(days)
-	if weeks[0].At.Weekday() != time.Monday || len(weeks) != 11*pnDaysInWeek+2 {
+	if weeks[0].At.Weekday() != time.Monday || len(weeks) != (pnHeatWeeks-1)*pnDaysInWeek+2 {
 		t.Fatal(weeks[0].At, len(weeks))
 	}
 	var names []string
 	for _, m := range pnMonthMarks(weeks) {
 		names = append(names, m.name)
 	}
-	if !slices.Equal(names, []string{"10月", "11月", "12月"}) {
+	if !slices.Equal(names, []string{"1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"}) {
 		t.Fatal(names)
 	}
 	cuts := pnHeatCuts([]point{{Total: 1}, {Total: 2}, {Total: 3}, {Total: 4}, {Total: 5000}, {}})
@@ -295,5 +295,97 @@ func TestOverviewStates(t *testing.T) {
 	}
 	if !slices.Equal(p.muted, []string{"alert"}) {
 		t.Fatal(p.muted)
+	}
+}
+
+// A share read before a reset says nothing about the window that runs now, on
+// no page.
+func TestAWindowThatHasStartedAgainShowsNoShare(t *testing.T) {
+	short := stale(left("codex", "chatgpt", "one", 300, 84), 16*time.Hour)
+	short.Reset = overviewNow.Add(-12 * time.Hour)
+	unreported := short
+	unreported.Reset = time.Time{}
+	for _, one := range []Allowance{short, unreported} {
+		v := &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Windows: []Allowance{one, stale(left("codex", "chatgpt", "one", 10080, 3), 16*time.Hour)}}
+		for _, sub := range []string{"", "chatgpt"} {
+			v.Select.Subscription = sub
+			p := openOverview(t, v)
+			if !p.HasText("已重置") || !p.HasText("—") || !p.HasText("3") || p.HasText("84") {
+				t.Error(sub, p.Texts())
+			}
+			if _, ok := p.AccessNamed("窗口 已重置，16 小时前读过"); !ok {
+				t.Error("it is not read out", sub)
+			}
+		}
+	}
+}
+
+// The chart has the same year of days, however far the records go back.
+func TestWeeksBeginOnAMonday(t *testing.T) {
+	today := index.Midnight(overviewNow)
+	for _, back := range []int{0, 200, 358, 900} {
+		var days []point
+		for i := back; i >= 0; i-- {
+			days = append(days, point{At: today.AddDate(0, 0, -i), Total: int64(back - i + 1)})
+		}
+		got := pnWholeWeeks(days)
+		if got[0].At.Weekday() != time.Monday || len(got) != (pnHeatWeeks-1)*pnDaysInWeek+2 || !got[len(got)-1].At.Equal(today) {
+			t.Errorf("%d days back: %d days from %v", back, len(got), got[0].At)
+		}
+		for i, d := range got {
+			if !d.At.Equal(got[0].At.AddDate(0, 0, i)) || d.At.Before(days[0].At) != (d.Total == 0) {
+				t.Fatal(back, "days", i, d)
+			}
+		}
+	}
+	if got := pnWholeWeeks(nil); got != nil {
+		t.Fatal(got)
+	}
+}
+
+// The overview is one page: its parts stand one below the other over the
+// whole width, and all but its head go up together.
+func TestOverviewIsOneLongPage(t *testing.T) {
+	quota := left("claude", "claude", "one", 300, 40)
+	p := openOverview(t, &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Days: overviewDays(), Windows: []Allowance{quota}})
+	p.Advance(3 * time.Second) // it has come in
+	parts := []string{"等价估值", "每日用量", "活跃度", "订阅额度"}
+	places := func() (at []float32) {
+		for _, name := range parts {
+			box, ok := p.Find(name)
+			if !ok {
+				t.Fatal("no", name)
+			}
+			at = append(at, box.Y)
+		}
+		return at
+	}
+	before := places()
+	if !slices.IsSorted(before) || len(slices.Compact(slices.Clone(before))) != len(parts) {
+		t.Fatal("two parts share a line", before)
+	}
+	charts := 0
+	for _, a := range p.AccessAll() {
+		if strings.HasPrefix(a.Name, "近 30 天每日用量") || a.Name == "近一年活跃度，67 天有用量" {
+			charts++
+			if box, _ := p.Find(a.Name); box.X+box.W != 980-pnPageSide || box.W != 712 {
+				t.Error("it does not fill the line:", a.Name, box)
+			}
+		}
+	}
+	if charts != 2 {
+		t.Fatal("not the two charts, but", charts)
+	}
+	head, _ := p.Find("今天")
+	const up = 20
+	p.Scroll(ui.Point{X: 600, Y: 400}, 0, up)
+	p.Advance(time.Second)
+	for i, y := range places() {
+		if y != before[i]-up {
+			t.Errorf("%s went from %v to %v", parts[i], before[i], y)
+		}
+	}
+	if now, _ := p.Find("今天"); now != head {
+		t.Error("the head moved", head, now)
 	}
 }

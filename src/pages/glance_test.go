@@ -25,7 +25,7 @@ func TestGlanceKeepsTheAccountsReadWithinADay(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, a := range got {
-		if len(a.windows) != 2 || !a.windows[0].ended(overviewNow) || a.windows[1].ended(overviewNow) {
+		if len(a.windows) != 2 || !a.windows[0].Ended || a.windows[1].Ended {
 			t.Fatal("a window that has started again keeps its place", a.windows)
 		}
 	}

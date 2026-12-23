@@ -158,6 +158,22 @@ func (m *moves) to(name string, start, value float32) *move {
 	return last
 }
 
+// beat goes from 0 to 1 each time that a figure is another one, the first
+// time after a wait.
+func (m *moves) beat(name, value string, wait time.Duration) *move {
+	last, known := m.said[name]
+	if known && last.now == value {
+		return m.to(name, 0, 1)
+	}
+	m.said[name] = saying{now: value}
+	delete(m.at, name)
+	beat := m.to(name, 0, 1)
+	if !known {
+		beat.wait = wait
+	}
+	return beat
+}
+
 // jump has the figure at a value at once, as what the pointer moves itself.
 func (m *moves) jump(name string, value float32) *move { return m.to(name, value, value).rest() }
 

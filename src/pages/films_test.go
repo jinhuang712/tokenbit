@@ -24,6 +24,7 @@ const (
 	filmStep  = 32 * time.Millisecond // two frames of the window
 	filmDelay = 30 * time.Millisecond // a GIF counts in hundredths of a second
 	tourStay  = 2400 * time.Millisecond
+	filmPulls = 10 // frames of a page on its way to its end
 )
 
 // film keeps the frames of a window that differ, each with the time it shows.
@@ -98,6 +99,36 @@ func (f *film) click(name string) {
 	}
 }
 
+// toTheEnd takes the overview to its end and back to its top, as two fingers
+// do.
+func (f *film) toTheEnd() {
+	f.t.Helper()
+	aside := ui.Point{X: WindowWidth - 8, Y: WindowHeight / 2} // where there is nothing to point at
+	pull := func(by float32) { f.Wheel(aside, 0, by, true, 0) }
+	quotas := func() float32 {
+		at, ok := f.Find(Say("订阅额度", "Quotas"))
+		if !ok {
+			f.t.Fatal("no quotas")
+		}
+		return at.Y
+	}
+	top := quotas()
+	pull(WindowHeight)
+	way := top - quotas()
+	pull(-WindowHeight)
+	for _, way := range []float32{way, -way} {
+		var gone float32
+		for i := range filmPulls {
+			to := way * ui.EaseInOut(float32(i+1)/filmPulls)
+			pull(to - gone)
+			gone = to
+			f.run(filmStep)
+		}
+		f.run(tourStay)
+	}
+	f.MoveTo(ui.Point{})
+}
+
 func (f *film) finish() {
 	f.Close()
 	f.enlist()
@@ -157,6 +188,7 @@ func filmTour(t *testing.T, db *index.Store) {
 	page := func(sel Selection) *Screen { return samplePage(t, db, sel) }
 	f, _ := openFilm(t, "tour", page(Selection{}), page)
 	f.run(tourStay)
+	f.toTheEnd()
 	for _, stop := range []string{
 		Say("模型分析", "Models"), Say("速度", "Speed"), Say("周期账本", "Billing cycles"), Say("报告", "Report"),
 		Say("配置", "Settings"), "Claude", "Claude", // the second press leaves its page
@@ -174,6 +206,7 @@ func filmOverview(t *testing.T, db *index.Store) {
 		gate.Arrive(workGoesOn(t, db, ago))
 		f.run(1800 * time.Millisecond)
 	}
+	f.toTheEnd()
 	for _, period := range []string{Say("7 天", "7 days"), Say("账期", "Cycle"), Say("今天", "Today")} {
 		f.click(period)
 		f.run(2 * time.Second)

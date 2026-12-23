@@ -44,6 +44,7 @@ type Allowance struct {
 	Remaining                            *float64  // percentage 0..100
 	AsOf, Reset, Exhaust                 time.Time // zero when unknown
 	Stale, Risk                          bool
+	Ended                                bool   // it has started again since it was read
 	Key                                  string // nonempty for mutable risk
 }
 

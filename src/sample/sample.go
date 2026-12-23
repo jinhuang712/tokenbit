@@ -20,8 +20,12 @@ import (
 // account is the only one of the developer.
 const account = "sample"
 
-// Days is how far back the logs go: the twelve weeks that the app draws.
-const Days = 84
+// How far back the logs go, in days: a try now and then, and then twelve
+// weeks of steady work.
+const (
+	firstDay  = 300
+	steadyDay = 84
+)
 
 const (
 	seed       = 20260101
@@ -57,6 +61,7 @@ func Write(ctx context.Context, path string, now time.Time) error {
 	h.gemini()
 	h.openCode(ctx)
 	h.settings()
+	h.early()
 	return errors.Join(h.err, root.Close())
 }
 
@@ -110,10 +115,13 @@ type modelHabit struct {
 
 var projects = []string{"garden", "atlas", "paper-boat", "lighthouse"}
 
-// sittings draws the sessions of a habit, oldest first.
-func (h *Home) sittings(use habit) []session {
+// sittings draws the sessions of a habit in the steady weeks, oldest first.
+func (h *Home) sittings(use habit) []session { return h.between(use, steadyDay, 0) }
+
+// between draws those from one day to another, both in days ago.
+func (h *Home) between(use habit, first, last int) []session {
 	var out []session
-	for ago := Days; ago >= 0; ago-- {
+	for ago := first; ago >= last; ago-- {
 		day := time.Date(h.Now.Year(), h.Now.Month(), h.Now.Day()-ago, 0, 0, 0, 0, h.Now.Location())
 		count := use.busy(day, ago)
 		n := int(count)
@@ -122,7 +130,7 @@ func (h *Home) sittings(use habit) []session {
 		}
 		for i := range n {
 			if one, ok := h.sitting(use, day, ago); ok {
-				one.name = fmt.Sprintf("sample-%s-%03d-%d", use.tool, Days-ago, i)
+				one.name = fmt.Sprintf("sample-%s-%03d-%d", use.tool, firstDay-ago, i)
 				out = append(out, one)
 			}
 		}
@@ -185,6 +193,16 @@ func workdays(most float64) func(time.Time, int) float64 {
 		}
 		return most * wave
 	}
+}
+
+// seldom is the habit of somebody who only tries a tool: a few days of the
+// week, more of them as time goes on, and weeks without any.
+func seldom(day time.Time, ago int) float64 {
+	pause := math.Sin(float64(ago)/9) < -.35
+	if pause || day.Weekday() == time.Sunday {
+		return 0
+	}
+	return .2 + .7*float64(firstDay-ago)/(firstDay-steadyDay)
 }
 
 // ---- files ----

@@ -12,8 +12,11 @@ import (
 // account names below, so the quota squares line up with the figures.
 const pnLeadWidth = 186
 
-// pnOverview shows the figures of the range, then the rhythm of use, then
-// what each account has left.
+// pnApart is the space between two parts of the overview.
+const pnApart = 34
+
+// pnOverview is one long page: the figures of the range, the days, the weeks,
+// and what each account has left. Each part has the whole width.
 func pnOverview(v *Screen, nav func(Selection), mute func(string)) {
 	pnPage("overview", func() { pnRangeHeader(v, nav) }, func() {
 		if v.Select.Subscription != "" {
@@ -21,9 +24,11 @@ func pnOverview(v *Screen, nav func(Selection), mute func(string)) {
 			return
 		}
 		pnFigures(v)
-		pnSpace(26)
-		pnPlots(v, nav)
-		pnSpace(18)
+		pnSpace(pnApart)
+		pnDaily(v, pnPlotTall, nav)
+		pnSpace(pnApart - pnPlotFoot/2)
+		pnActivity(v)
+		pnSpace(pnApart - pnPlotFoot/2)
 		pnQuota(v, nav, mute)
 	})
 }

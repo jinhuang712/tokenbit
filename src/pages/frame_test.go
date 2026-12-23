@@ -2,8 +2,11 @@ package pages
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/jinhuang712/tokenbit/src/index"
 )
 
 // The window has no title bar, so its free places have to move it, and what
@@ -55,5 +58,39 @@ func TestTroubleStandsClearOfTheButtons(t *testing.T) {
 			t.Error(name, "it is not at the foot of the window", box)
 		}
 		tt.Close()
+	}
+}
+
+// What goes up under the head fades there, and nowhere else.
+func TestThePageFadesUnderItsHead(t *testing.T) {
+	p := openOverview(t, &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Days: overviewDays()})
+	p.Advance(3 * time.Second)
+	drawn := func(y int) (ink int) {
+		img := p.Image()
+		ground := img.RGBAAt(600, 1)
+		for x := 250; x < 940; x++ {
+			if c := img.RGBAAt(x, y); max(c.G, ground.G)-min(c.G, ground.G) > 6 {
+				ink++
+			}
+		}
+		return ink
+	}
+	chart, _ := p.Find("近一年活跃度，67 天有用量")
+	row := int(chart.Y) + 1
+	if drawn(row) == 0 {
+		t.Fatal("there is no block at", row)
+	}
+	p.Resize(980, 240) // shorter than what is below the chart
+	p.Scroll(ui.Point{X: 600, Y: 150}, 0, chart.Y-Band+1)
+	p.MoveTo(ui.Point{X: 100, Y: 150}) // a day under the pointer would show its tip
+	p.Advance(3 * time.Second)
+	if at, _ := p.Find("近一年活跃度，67 天有用量"); at.Y != Band-1 {
+		t.Fatal("the chart is at", at.Y)
+	}
+	if n := drawn(Band); n != 0 {
+		t.Error("the page ends at a hard edge", n)
+	}
+	if n := drawn(Band + pnHeadFade + 14); n == 0 {
+		t.Error("the page is gone below the fade")
 	}
 }

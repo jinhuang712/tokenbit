@@ -25,7 +25,7 @@ Tokenbit is written in **pure Go** with [MyGo](https://github.com/egoist/mygo): 
 
 | Page | What it tells |
 |---|---|
-| **Overview** | what is left of each quota, and what the day used |
+| **Overview** | what is left of each quota, what the day used, and a year of activity |
 | **Models** | tokens, value, cache hits and output of each model, day by day |
 | **Speed** | tokens per second of each model, from the times in the logs |
 | **Billing cycles** | what a plan would be worth at API prices, and how much of it you used |

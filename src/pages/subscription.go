@@ -28,7 +28,7 @@ func pnSubscription(v *Screen, nav func(Selection), mute func(string)) {
 	}
 	pnQuotaBand(v, nav, mute)
 	pnSpace(26)
-	ui.Row().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() { pnDaily(v, nav) })
+	pnDaily(v, pnPlotHeight, nav)
 	pnSpace(18)
 	pnModels(v, nav)
 }
@@ -275,9 +275,7 @@ func pnBandWindow(w Allowance, now time.Time, mute func(string)) {
 			pnWindowFigure(w, pnLargeFigure)
 			pnMuteRisk(w, mute)
 		})
-		if !w.Stale {
-			pnWindowWhen(w, now)
-		}
+		pnWindowWhen(w, now)
 	})
 }
 

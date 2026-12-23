@@ -27,13 +27,28 @@ const (
 
 func (h *Home) claude() {
 	use := habit{tool: "claude", busy: workdays(6.5), context: 150_000, models: []modelHabit{
-		{name: "claude-opus-5-5", share: 5, speed: 118, from: Days, until: 23, output: 900},
+		{name: "claude-opus-5-5", share: 5, speed: 118, from: steadyDay, until: 23, output: 900},
 		{name: "claude-opus-5-6", share: 6, speed: 134, from: 22, output: 950},
-		{name: "claude-sonnet-5-5", share: 2, speed: 164, from: Days, until: 21, output: 700},
+		{name: "claude-sonnet-5-5", share: 2, speed: 164, from: steadyDay, until: 21, output: 700},
 		{name: "claude-sonnet-5-6", share: 2, speed: 181, from: 20, output: 700},
 		{name: "claude-haiku-5-5", share: 1, speed: 238, output: 420},
 	}}
 	sessions := h.sittings(use)
+	h.claudeLogs(sessions)
+	h.gauge(sessions, quota{"claude", "claude", "claude", []window{{fiveHours, claudeWeek / 7., 2*time.Hour + 20*minute}, {weekLength, claudeWeek, 41 * time.Hour}}})
+}
+
+// early is the time before the steady weeks, with one tool only. It comes
+// last, so that the dice of the others fall as they would without it.
+func (h *Home) early() {
+	h.claudeLogs(h.between(habit{tool: "claude", busy: seldom, context: 90_000, models: []modelHabit{
+		{name: "claude-opus-4-8", share: 3, speed: 74, until: 170, output: 700},
+		{name: "claude-opus-5", share: 3, speed: 96, from: 169, output: 800},
+		{name: "claude-sonnet-4-6", share: 1, speed: 88, output: 600},
+	}}, firstDay, steadyDay+1))
+}
+
+func (h *Home) claudeLogs(sessions []session) {
 	for _, one := range sessions {
 		out := lines{home: h}
 		for i, r := range one.replies {
@@ -52,12 +67,11 @@ func (h *Home) claude() {
 		}
 		h.write(filepath.Join(".claude", "projects", one.project, one.name+".jsonl"), out.data)
 	}
-	h.gauge(sessions, quota{"claude", "claude", "claude", []window{{fiveHours, claudeWeek / 7., 2*time.Hour + 20*minute}, {weekLength, claudeWeek, 41 * time.Hour}}})
 }
 
 func (h *Home) codex() {
 	use := habit{tool: "codex", busy: workdays(4), context: 180_000, models: []modelHabit{
-		{name: "gpt-6.2-sol", share: 5, speed: 62, from: Days, until: 34, output: 800},
+		{name: "gpt-6.2-sol", share: 5, speed: 62, from: steadyDay, until: 34, output: 800},
 		{name: "gpt-6.3-astra", share: 4, speed: 48, from: 33, output: 850},
 		{name: "gpt-6.1-terra", share: 2, speed: 91, output: 500},
 	}}

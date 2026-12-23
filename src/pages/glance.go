@@ -118,13 +118,6 @@ func glanceWhy(why configText) {
 	pnText(why.text, 11.5, ink).Style(pnFit, s.AlignSelf(s.Start))
 }
 
-// ended reports a window that has started again since it was read, so that
-// nobody knows what is left of it.
-func (a Allowance) ended(now time.Time) bool {
-	reset := !a.Reset.IsZero() && !a.Reset.After(now)
-	return reset || now.Sub(a.AsOf) > time.Duration(a.Minutes)*time.Minute
-}
-
 // glanceAccounts keeps the accounts that still say something about now: they
 // were read within a day, and one of their windows has not ended.
 func glanceAccounts(accounts []pnAccount, now time.Time) []pnAccount {
@@ -133,7 +126,7 @@ func glanceAccounts(accounts []pnAccount, now time.Time) []pnAccount {
 		if now.Sub(a.newest()) > glanceFresh {
 			continue
 		}
-		if slices.ContainsFunc(a.windows, func(w Allowance) bool { return !w.ended(now) }) {
+		if slices.ContainsFunc(a.windows, func(w Allowance) bool { return !w.Ended }) {
 			out = append(out, a)
 		}
 	}
@@ -169,41 +162,21 @@ func glanceName(a pnAccount) {
 // glanceWindow is a window as the overview draws it, without the words: the
 // clock says that a time is a reset, and the hourglass that it is the end.
 func glanceWindow(a Allowance, now time.Time) {
-	if a.ended(now) {
-		glanceEnded(a, now)
-		return
-	}
 	ui.Row().Style(s.Height(pnSmallSquare.width()), s.Gap(9)).Label(pnWindowLabel(a, now)).Tooltip(pnWindowTip(a, now)).Children(func() {
 		pnSquare(glanceMoves, a, pnSmallSquare)
 		pnWindowFigure(a, pnSmallFigure)
 	})
-	if a.Stale {
+	switch {
+	case a.Ended:
+		pnWindowWhen(a, now)
+	case a.Stale:
 		pnText(pnAgo(a.AsOf, now), 11.5, pnOld).Style(s.NoWrap(true))
-		return
+	default:
+		next := pnNextMoment(a, now)
+		next.when.what = words{}
+		next.draw()
 	}
-	next := pnNextMoment(a, now)
-	next.when.what = words{}
-	next.draw()
 }
-
-// glanceEnded keeps the place of a window that nobody has read since its reset.
-func glanceEnded(a Allowance, now time.Time) {
-	none := 0.0
-	a.Remaining, a.Stale = &none, true
-	ui.Row().Style(s.Height(pnSmallSquare.width()), s.Gap(9)).Label(a.Length + " " + glanceReset()).Tooltip(pnAgo(a.AsOf, now)).Children(func() {
-		pnSquare(glanceMoves, a, pnSmallSquare)
-		ui.Column().Children(func() {
-			ui.Row().Style(s.Height(14), s.Align(s.Center), s.Gap(6)).Children(func() {
-				pnText(a.Length, pnSmallFigure.length, pnOld)
-				pnPoolLogos(a)
-			})
-			ui.Row().Style(s.Height(pnSmallFigure.height), s.Align(s.Baseline)).Children(func() { pnDigitsText("—", pnSmallFigure.share, pnOld, s.Medium) })
-		})
-	})
-	pnText(glanceReset(), 11.5, pnOld).Style(s.NoWrap(true))
-}
-
-func glanceReset() string { return Say("已重置", "has reset") }
 
 func glanceToday(v *Screen) { glanceMoves.line("today", func() { glanceUsed(v) }) }
 

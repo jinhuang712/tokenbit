@@ -123,6 +123,9 @@ func pnAgo(at, now time.Time) string {
 // pnWindowLabel reads a window out: its length, what is left and when it
 // comes back.
 func pnWindowLabel(a Allowance, now time.Time) string {
+	if a.Ended {
+		return a.Status + " " + pnHasReset() + fmt.Sprintf(Say("，%s读过", ", read %s"), pnAgo(a.AsOf, now))
+	}
 	parts := []string{fmt.Sprintf(Say("%s 剩余 %.0f%%", "%s: %.0f%% left"), a.Status, *a.Remaining)}
 	if a.Stale {
 		return parts[0] + fmt.Sprintf(Say("，%s的读数", ", read %s"), pnAgo(a.AsOf, now))

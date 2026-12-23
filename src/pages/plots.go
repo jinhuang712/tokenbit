@@ -9,11 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The rhythm of use: the days as blocks under a soft line, twelve weeks as a
-// heatmap.
+// The rhythm of use: the days as blocks under a soft line, and the weeks as a
+// heatmap below them.
 
 const (
 	pnPlotHeight = 112 // fourteen blocks
+	pnPlotTall   = 160 // twenty, where the chart leads the page
 	pnPlotFoot   = 26  // room for the dates
 	pnAxisRoom   = 40
 	pnBlock      = 6
@@ -21,8 +22,6 @@ const (
 	pnBlockRound = .8
 	pnLoneDot    = 1.8 // radius of a day that stands alone
 	pnPeakGap    = 6   // between the highest day and its figure above
-	pnHeatWeeks  = 12
-	pnHeatWidth  = 214
 )
 
 // The tools a day's blocks tell apart, in the order they stack.
@@ -48,13 +47,6 @@ func toolKind(client string) int {
 	return toolGoogle
 }
 
-func pnPlots(v *Screen, nav func(Selection)) {
-	ui.Row().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(38), s.Align(s.Start)).Children(func() {
-		pnDaily(v, nav)
-		pnActivity(v.Days)
-	})
-}
-
 func pnPlotTitle(title string, legend func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Gap(16)).Children(func() {
 		pnBold(title, 14, pnInk, true).Style(s.NoWrap(true), s.Shrink(0))
@@ -66,10 +58,10 @@ func pnPlotTitle(title string, legend func()) {
 
 // ---- the days ----
 
-func pnDaily(v *Screen, nav func(Selection)) {
+func pnDaily(v *Screen, height float32, nav func(Selection)) {
 	days := v.within()
 	top, _ := pnTop(days)
-	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(14)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(14)).Children(func() {
 		legend := func() { pnToolLegend(v, days) }
 		if v.Select.Subscription != "" {
 			legend = nil // its one tool is on in the sidebar
@@ -80,7 +72,7 @@ func pnDaily(v *Screen, nav func(Selection)) {
 			return
 		}
 		pnDailyPlot(v, dailyPlot{
-			days: days, height: pnPlotHeight, line: pnLine,
+			days: days, height: height, line: pnLine,
 			tones: pnTools[:], split: func(i int) []int64 { return days[i].Tools[:] },
 			tip: func(i int) chartTip { return pnDayTip(days[i]) },
 		}, nav)
@@ -128,15 +120,19 @@ func pnDayStrips(days int, height float32, each func(day int, strip ui.Element))
 			}
 			strip := ui.Box().Style(s.Grow(max(share, .1)), s.Basis(room), s.Height(height), s.Radius(1))
 			each(i, strip)
-			// Beside the day, so that the date and the figures below stay in view,
-			// and toward the middle, so that it stays on the chart.
-			side := ui.SideLeft
-			if i < days/2 {
-				side = ui.SideRight
-			}
-			strip.TooltipPlacement(ui.Placement{Side: side, Align: s.Start, Offset: 8})
+			strip.TooltipPlacement(pnTipAside(i, days))
 		}
 	})
+}
+
+// pnTipAside is beside a strip, so that the date and the figures below stay in
+// view, and toward the middle, so that it stays on the chart.
+func pnTipAside(strip, strips int) ui.Placement {
+	side := ui.SideLeft
+	if strip < strips/2 {
+		side = ui.SideRight
+	}
+	return ui.Placement{Side: side, Align: s.Start, Offset: 8}
 }
 
 // pnStripFrame is the frame of the chart that the strip of a day belongs to.

@@ -122,7 +122,7 @@ func newMonthView(v *Screen, end rangeEnd, offset int) monthView {
 	m := monthView{end: end, at: v.span(), now: pnNow(v), used: map[time.Time]int64{}, cuts: pnHeatCuts(pnWholeWeeks(v.Days))}
 	day := m.at.day(end)
 	m.month = time.Date(day.Year(), day.Month()+time.Month(offset), 1, 0, 0, 0, 0, day.Location())
-	m.first = m.month.AddDate(0, 0, -(int(m.month.Weekday())+pnDaysInWeek-1)%pnDaysInWeek)
+	m.first = pnMonday(m.month)
 	for _, d := range v.Days {
 		m.used[d.At] = d.Total
 	}

@@ -11,7 +11,7 @@ import (
 // settle lets everything come to rest, and fails if something never does.
 func settle(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	tt.Advance(time.Second)
+	tt.Advance(2 * time.Second) // the ring of today is the last to go
 	if tt.Animating() || tt.FrameRequested() {
 		t.Fatal("the window keeps moving")
 	}

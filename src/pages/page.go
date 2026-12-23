@@ -40,7 +40,7 @@ var (
 	pnClaude       = s.Hex("#d97757") // the logo's own orange
 	pnWarn         = s.Hex("#cfa77c")
 	pnTools        = [toolKinds]s.Color{s.Hex("#a06f5b"), s.Hex("#a5c4b3"), s.Hex("#6a80b0"), s.Hex("#cfc19c")}
-	pnHeat         = [...]s.Color{s.Hex("#2e3540"), s.Hex("#414c5b"), s.Hex("#5b697c"), s.Hex("#8492a6"), s.Hex("#b9c5d3")}
+	pnHeat         = [...]s.Color{s.Hex("#343f4e"), s.Hex("#475567"), s.Hex("#607086"), s.Hex("#8393a8"), s.Hex("#b5c2d1")}
 )
 
 const (

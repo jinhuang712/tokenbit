@@ -93,7 +93,7 @@ func pnAccounts(v *Screen) []pnAccount {
 			at[key] = i
 			out = append(out, pnAccount{client: w.Client, sub: w.Subscription, id: w.Account})
 		}
-		out[i].add(w)
+		out[i].add(w.settled(pnNow(v)))
 	}
 	for i := range out {
 		sort.SliceStable(out[i].windows, func(a, b int) bool { return pnWindowBefore(out[i].windows[a], out[i].windows[b]) })
@@ -111,6 +111,17 @@ func (a *pnAccount) add(w Allowance) {
 	case w.AsOf.After(a.windows[i].AsOf):
 		a.windows[i] = w
 	}
+}
+
+// settled is the window as far as it is known now. Once it has started again
+// since it was read, its share says nothing any more.
+func (a Allowance) settled(now time.Time) Allowance {
+	reset := !a.Reset.IsZero() && !a.Reset.After(now)
+	if reset || now.Sub(a.AsOf) > time.Duration(a.Minutes)*time.Minute {
+		none := 0.0
+		a.Remaining, a.Ended, a.Stale, a.Risk = &none, true, true, false
+	}
+	return a
 }
 
 // pnWindowBefore keeps a pool's windows together, the shorter one first.
@@ -131,6 +142,12 @@ func pnPoolOrder(pool string) int {
 // old reports an account whose every reading is out of date.
 func (a pnAccount) old() bool {
 	return !slices.ContainsFunc(a.windows, func(w Allowance) bool { return !w.Stale })
+}
+
+// lines reports a line of words below the windows: when they come back, or
+// that they have.
+func (a pnAccount) lines() bool {
+	return slices.ContainsFunc(a.windows, func(w Allowance) bool { return !w.Stale || w.Ended })
 }
 
 func (a pnAccount) newest() time.Time {
@@ -187,7 +204,7 @@ func pnNameAccounts(accounts []pnAccount, aliases map[string]string) {
 
 func pnAccountRow(a pnAccount, now time.Time, mute func(string)) {
 	height := float32(pnQuotaRow)
-	if a.old() {
+	if !a.lines() {
 		height = pnQuotaOldRow
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Padding(6, 0, 0, 0), s.Align(s.Start)).Children(func() {
@@ -224,16 +241,14 @@ func pnAccountName(a pnAccount, now time.Time) {
 }
 
 // pnWindow is one quota window: its square, its length and share, and below
-// them when it comes back, or when it may run out.
+// them when it comes back, when it may run out, or that it has come back.
 func pnWindow(a Allowance, now time.Time, mute func(string)) {
 	ui.Row().Style(s.Height(pnSmallSquare.width()), s.Gap(11)).Label(pnWindowLabel(a, now)).Tooltip(pnWindowTip(a, now)).Children(func() {
 		pnSquare(pnMoves, a, pnSmallSquare)
 		pnWindowFigure(a, pnSmallFigure)
 		pnMuteRisk(a, mute)
 	})
-	if !a.Stale {
-		pnWindowWhen(a, now)
-	}
+	pnWindowWhen(a, now)
 }
 
 // pnWindowFigure is a window's length over the share that is left.
@@ -251,6 +266,10 @@ func pnWindowFigure(a Allowance, size figureSize) {
 			pnPoolLogos(a)
 		})
 		ui.Row().Style(s.Height(size.height), s.Align(s.Baseline)).Children(func() {
+			if a.Ended {
+				pnDigitsText("—", size.share, dim, s.Medium)
+				return
+			}
 			pnDigitsText(fmt.Sprintf("%.0f", *a.Remaining), size.share, ink, s.Medium)
 			pnText("%", size.percent, ink)
 		})
@@ -315,7 +334,18 @@ func pnSquare(m *moves, a Allowance, size squareSize) {
 	})
 }
 
-func pnWindowWhen(a Allowance, now time.Time) { pnNextMoment(a, now).draw() }
+// pnWindowWhen is the line below a window. An old reading has none: its age
+// stands beside the name of the account.
+func pnWindowWhen(a Allowance, now time.Time) {
+	switch {
+	case a.Ended:
+		pnText(pnHasReset(), 11.5, pnOld).Style(s.NoWrap(true))
+	case !a.Stale:
+		pnNextMoment(a, now).draw()
+	}
+}
+
+func pnHasReset() string { return Say("已重置", "has reset") }
 
 // windowMoment is what happens to a window next: it comes back, or it may run
 // out before that.
