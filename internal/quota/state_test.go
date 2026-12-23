@@ -68,6 +68,20 @@ func TestRefreshSchedule(t *testing.T) {
 	}
 }
 
+// A key that OpenCode does not have yet is looked for locally, so it is found
+// soon after the login however often it was missing.
+func TestAMissingLoginIsLookedForEveryMinute(t *testing.T) {
+	now := time.Now().UTC()
+	state := State{Enabled: true, Client: "opencode"}
+	for range 6 {
+		state.Record(now, Result{Code: "go_active_unavailable"})
+		if got := state.Next.Sub(now); got != time.Minute || !state.OwnerMends() {
+			t.Fatal(got, state)
+		}
+		now = state.Next
+	}
+}
+
 func TestGoCredentialChangeStopsBeforeNetwork(t *testing.T) {
 	s := Source{Client: "opencode", KeyEnv: "TOKENBIT_GO_KEY_TEST"}
 	t.Setenv(s.KeyEnv, "first-synthetic")

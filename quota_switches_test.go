@@ -74,19 +74,50 @@ func TestQuotaOfferForLocalClients(t *testing.T) {
 	}
 }
 
+func found(subs ...string) []index.Found {
+	var out []index.Found
+	for _, sub := range subs {
+		out = append(out, index.Found{Subscription: sub, Signs: []string{"usage"}})
+	}
+	return out
+}
+
+func switchOf(v *screen, sub string) quotaSwitch {
+	for _, one := range quotaSwitches(v) {
+		if one.sub == sub {
+			return one
+		}
+	}
+	return quotaSwitch{}
+}
+
+func TestUnmetLeavesOutWhatNeedsNoAnswer(t *testing.T) {
+	r := index.Report{
+		Found: []index.Found{{Subscription: "claude"}, {Subscription: "opencode-go"}, {Subscription: "zai-coding"}},
+		Quota: []quota.State{{Subscription: "claude"}, {Subscription: "opencode-go", Enabled: true}},
+	}
+	if got := unmet(r); !slices.Equal(got, []string{"claude"}) {
+		t.Fatal(got)
+	}
+	r.Found[0].Seen = true
+	if got := unmet(r); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestQuotaSwitchActions(t *testing.T) {
 	login := quota.Source{Client: "opencode", Profile: "p", Subscription: "opencode-go", Account: quota.OpenCodeLogin}
 	key := quota.Source{Client: "opencode", Profile: "p", Subscription: "opencode-go", Account: "go-key-work", KeyEnv: "TOKENBIT_GO_KEY_WORK"}
-	v := &screen{Profiles: []index.Source{{Client: "opencode", Profile: "p", OpenCodeLoginStore: "database"}}}
+	v := &screen{Found: found("opencode-go"), Profiles: []index.Source{{Client: "opencode", Profile: "p", OpenCodeLoginStore: "database"}}}
 	active := login
 	active.Account = quota.OpenCodeActive
-	if got := quotaSwitches(v)[3].actions(); !slices.Equal(got, []index.QuotaAction{{Source: active, Enable: true}}) {
+	if got := switchOf(v, "opencode-go").actions(); !slices.Equal(got, []index.QuotaAction{{Source: active, Enable: true}}) {
 		t.Fatal(got)
 	}
 	// Turning it off revokes every grant, also one whose folder is gone.
 	v.Profiles = nil
 	v.Quota = []quota.State{{Source: login, Enabled: true}, {Source: active}, {Source: key, Enabled: true}}
-	if got := quotaSwitches(v)[3].actions(); !slices.Equal(got, []index.QuotaAction{{Source: login}, {Source: key}}) {
+	if got := switchOf(v, "opencode-go").actions(); !slices.Equal(got, []index.QuotaAction{{Source: login}, {Source: key}}) {
 		t.Fatal(got)
 	}
 }

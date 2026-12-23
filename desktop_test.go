@@ -78,7 +78,27 @@ func TestConfigurationTakesEffect(t *testing.T) {
 	if !v.Settings.Notices().Credits {
 		t.Fatal("the other notice changed too")
 	}
-	claude := func(v *screen) quotaSwitch { return quotaSwitches(v)[1] }
+	if len(quotaSwitches(v)) != 0 {
+		t.Fatal("a folder without usage is not a subscription", v.Found)
+	}
+	if err := meter.SaveBilling(run.dir, "claude", "", 15, nil); err != nil {
+		t.Fatal(err)
+	}
+	claude := func(v *screen) quotaSwitch { return switchOf(v, "claude") }
+	v = run.until(t, "the subscription that was recorded", func(v *screen) bool { return claude(v).sub != "" })
+	if len(claude(v).on) != 0 {
+		t.Fatal("finding a subscription switched its check on")
+	}
+	if !slices.Equal(v.Fresh, []string{"claude"}) {
+		t.Fatal("a new subscription has no mark", v.Fresh)
+	}
+	run.navigate <- selection{}
+	run.until(t, "the overview without a mark", func(v *screen) bool { return v.Select.Page == "" && len(v.Fresh) == 0 })
+	run.navigate <- selection{Page: "config"}
+	v = run.until(t, "the page again", func(v *screen) bool { return v.Select.Page == "config" })
+	if len(v.Fresh) != 0 {
+		t.Fatal("a subscription is new only once", v.Fresh)
+	}
 	for _, action := range claude(v).actions() {
 		v.quotaAction(action)
 	}

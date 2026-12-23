@@ -19,7 +19,9 @@ const (
 	pnQuotaRow    = 64
 	pnQuotaOldRow = 53
 	pnQuotaLogo   = 22
-	pnQuotaCells  = 4 // the most windows an account has: two pools of two
+	pnQuotaCells  = 4  // the most windows an account has: two pools of two
+	pnQuotaApart  = 12 // the least space between them
+	pnWhenLine    = 14
 	pnSquareSide  = 5
 	pnSquareShare = 100. / (pnSquareSide * pnSquareSide)
 )
@@ -192,7 +194,7 @@ func pnAccountRow(a pnAccount, now time.Time, mute func(string)) {
 		pnAccountName(a, now)
 		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start)).Children(func() {
 			for i := range max(pnQuotaCells, len(a.windows)) {
-				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(6)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(6), s.Padding(0, pnQuotaApart, 0, 0)).Children(func() {
 					if i < len(a.windows) {
 						pnMoves.line(a.windows[i].name(), func() { pnWindow(a.windows[i], now, mute) })
 					}
@@ -329,34 +331,37 @@ func pnNextMoment(a allowance, now time.Time) windowMoment {
 	return windowMoment{when: pnResetText(a.Reset, now)}
 }
 
-// icon is a clock, and an hourglass where no words say that this is the end.
-func (m windowMoment) icon() string {
-	if m.early && m.when.what == (words{}) {
-		return "hourglass"
-	}
-	return "clock"
-}
-
+// draw names the time beside a clock, or beside an hourglass when the window
+// may run out first. The words after the time in Chinese, and before it in
+// English, are left out where the column has no room for them.
 func (m windowMoment) draw() {
 	if m.when.at == "" {
 		return
 	}
-	ink, strong, tint := pnMute, pnSub, pnClock
+	icon, ink, strong, tint := "clock", pnMute, pnSub, pnClock
 	if m.early {
-		ink, strong, tint = pnWarn, pnWarn, pnWarn
+		icon, ink, strong, tint = "hourglass", pnWarn, pnWarn, pnWarn
 	}
-	ui.Row().Style(s.Height(14), s.Align(s.Center), s.Gap(5)).Children(func() {
-		glyph(m.icon(), 12, tint)
-		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-			if before := m.when.before(); before != "" {
-				pnText(before, 10.5, ink).Style(s.NoWrap(true))
-			}
-			if m.when.day != "" {
-				pnText(m.when.day, 11.5, ink).Style(s.NoWrap(true))
-			}
-			pnDigitsText(m.when.at, 11.5, strong, s.Medium)
-			if after := m.when.after(); after != "" {
-				pnText(after, 10.5, ink).Style(s.NoWrap(true))
+	words, first := m.when.after(), false
+	if before := m.when.before(); before != "" {
+		words, first = before, true
+	}
+	side := s.Start
+	if first {
+		side = s.End // of a row that runs the other way
+	}
+	line := s.Of(s.Height(pnWhenLine), s.Align(s.Center), s.Shrink(0), s.Gap(4))
+	ui.Row().Style(s.Height(pnWhenLine), s.Align(s.Center), s.Gap(5)).Children(func() {
+		glyph(icon, 12, tint)
+		ui.Row().Style(s.Height(pnWhenLine), s.MinWidth(0), s.Shrink(1), s.Gap(4), s.Wrap(true), s.Overflow(s.ClipY), s.Reverse(first), s.Justify(side)).Children(func() {
+			ui.Row().Style(line).Children(func() {
+				if m.when.day != "" {
+					pnText(m.when.day, 11.5, ink).Style(s.NoWrap(true))
+				}
+				pnDigitsText(m.when.at, 11.5, strong, s.Medium)
+			})
+			if words != "" {
+				ui.Row().Style(line).Children(func() { pnText(words, 10.5, ink).Style(s.NoWrap(true)) })
 			}
 		})
 	})

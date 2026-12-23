@@ -32,12 +32,6 @@ var (
 		"gemini":     "Gemini",
 		"claude-gpt": "Claude/GPT",
 	}
-	defaultSubscriptionSlots = [][2]string{
-		{"codex", "chatgpt"},
-		{"claude", "claude"},
-		{"antigravity", "google-ai-ultra"},
-		{"opencode", "opencode-go"},
-	}
 )
 
 func asStats(v index.Summary) stats {
@@ -59,7 +53,7 @@ func toScreen(sel selection, r index.Report, now time.Time) *screen {
 	v := &screen{
 		Select: sel, Checked: r.Checked, From: from, Until: until, ChartFrom: r.ChartFrom, ChartTo: r.ChartTo,
 		Total: asStats(r.Totals), Models: r.Models, Ledger: r.Ledger,
-		Routes: r.Routes, Quota: r.Quota, Profiles: r.Sources, Now: now, Aliases: r.Aliases,
+		Routes: r.Routes, Quota: r.Quota, Found: r.Found, Profiles: r.Sources, Now: now, Aliases: r.Aliases,
 		Broken:  strings.Join(brokenSettings(r), " · "),
 		Notice:  strings.Join(append(brokenSettings(r), coverageGaps(r, now)...), " · "),
 		Windows: buildScreenAllowances(r),
@@ -127,16 +121,13 @@ func catchingUp(sources []index.Source, now time.Time) bool {
 }
 
 func buildScreenAllowances(r index.Report) []allowance {
-	present := map[string]bool{}
 	records := map[string]bool{}
 	var list []allowance
 	for _, w := range r.Windows {
-		present[w.Subscription] = true
 		records[w.Subscription+"|"+w.Account] = true
 		list = append(list, buildWindowAllowance(w))
 	}
-	list = appendPendingQuotaAllowances(list, r, present, records)
-	return appendEmptySubscriptionAllowances(list, present)
+	return appendPendingQuotaAllowances(list, r, records)
 }
 
 func buildWindowAllowance(w meter.Window) allowance {
@@ -207,19 +198,18 @@ func staleWindowStatusSuffix(reason string) string {
 		// The last reading and its age are shown separately.
 		return ""
 	default:
-		return " · " + quotaMessage(reason)
+		return " · " + quotaMessage("", reason)
 	}
 }
 
-func appendPendingQuotaAllowances(list []allowance, r index.Report, present, records map[string]bool) []allowance {
+func appendPendingQuotaAllowances(list []allowance, r index.Report, records map[string]bool) []allowance {
 	for _, state := range r.Quota {
 		if !state.Enabled || records[state.Subscription+"|"+state.Account] || loginAnswered(r.Windows, state) {
 			continue
 		}
-		present[state.Subscription] = true
 		list = append(list, allowance{
 			Client: state.Client, Profile: state.Profile, Subscription: state.Subscription,
-			Account: state.Account, Status: quotaMessage(state.Code),
+			Account: state.Account, Status: quotaMessage(state.Client, state.Code),
 		})
 	}
 	return list
@@ -231,15 +221,6 @@ func loginAnswered(windows []meter.Window, state quota.State) bool {
 	return state.Client == "claude" && state.Code == "ok" && slices.ContainsFunc(windows, func(w meter.Window) bool {
 		return w.Origin == state.Origin() && w.Profile == state.Profile
 	})
-}
-
-func appendEmptySubscriptionAllowances(list []allowance, present map[string]bool) []allowance {
-	for _, pair := range defaultSubscriptionSlots {
-		if !present[pair[1]] {
-			list = append(list, allowance{Client: pair[0], Subscription: pair[1], Status: quotaEmptyStatus(pair[1])})
-		}
-	}
-	return list
 }
 
 func populateScreenWeek(v *screen, r index.Report) {

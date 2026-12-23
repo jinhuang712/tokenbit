@@ -98,6 +98,14 @@ func quotaSandboxPolicy(name string, args []string) string {
 	return policy
 }
 
+// startFailure is why a tool could not be started.
+func startFailure(ctx context.Context, err error) string {
+	if errors.Is(err, exec.ErrNotFound) {
+		return commandFailure(ctx, "client_missing")
+	}
+	return commandFailure(ctx, "provider_unavailable")
+}
+
 func commandFailure(ctx context.Context, code string) string {
 	switch ctx.Err() {
 	case context.DeadlineExceeded:

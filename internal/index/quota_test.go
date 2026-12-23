@@ -138,6 +138,37 @@ func TestQuotaOptInCancellationAndIndependentWorkers(t *testing.T) {
 	}
 }
 
+// Turning a check off and on is how the owner says that the login is mended.
+func TestQuotaAsksAgainAtOnceAfterALogin(t *testing.T) {
+	for code, asks := range map[string]bool{"unauthorized": true, "rate_limited": false} {
+		db := database(t)
+		roots, src := quotaFixture(t, db, "codex")
+		refused := quotaBinding{Source: src, Enabled: true}
+		refused.Record(time.Now(), quota.Result{Code: code, RetryAfter: time.Hour})
+		if err := db.saveQuota(t.Context(), refused, nil); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		actions, updated, calls := make(chan QuotaAction, 2), make(chan bool, 16), make(chan quota.Source, 8)
+		fetch := func(s quota.Source, _ context.Context, _, _, _ string) quota.Result {
+			calls <- s
+			now := time.Now().UTC()
+			return quota.Result{Samples: []meter.Sample{s.Sample("pool", now, now.Add(time.Hour), 300, 20)}}
+		}
+		startQuotaObserver(t, ctx, cancel, db, quotaOptions{roots: roots, actions: actions, notify: func() { updated <- true }, fetch: fetch})
+		sendQuotaAction(t, ctx, actions, QuotaAction{Source: src})
+		waitQuotaSignal(t, ctx, updated, "not turned off")
+		sendQuotaAction(t, ctx, actions, QuotaAction{Source: src, Enable: true})
+		waitQuotaSignal(t, ctx, updated, "not turned on")
+		if asks {
+			waitQuotaSignal(t, ctx, updated, "not asked again")
+		}
+		if got := len(calls) == 1; got != asks {
+			t.Errorf("%s: asked again is %v, want %v", code, got, asks)
+		}
+	}
+}
+
 type blockedQuotaCall struct {
 	source  quota.Source
 	release chan struct{}

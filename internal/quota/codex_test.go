@@ -34,6 +34,7 @@ func TestCodexQuotaProtocol(t *testing.T) {
 		{scenario: "wrong-profile", code: "profile_mismatch"},
 		{scenario: "unsupported", code: "unsupported_protocol"},
 		{scenario: "provider-error", code: "provider_error"},
+		{scenario: "login-expired", code: "unauthorized"},
 		{scenario: "malformed", code: "invalid_response"},
 		{scenario: "oversize", code: "invalid_response"},
 		{scenario: "bad-windows", code: "no_windows"},
@@ -73,6 +74,27 @@ func TestCodexQuotaProtocol(t *testing.T) {
 	}
 }
 
+func TestCodexFailureNamesTheReason(t *testing.T) {
+	const refused = "failed to fetch codex rate limits: GET https://fixture.invalid/usage failed: "
+	for _, tc := range []struct {
+		code          int
+		message, want string
+	}{
+		{-32601, "", "unsupported_protocol"},
+		{-32600, "codex account authentication required to read rate limits", "auth_unavailable"},
+		{-32603, "failed to fetch codex rate limits: error sending request for url", "network_error"},
+		{-32603, refused + "401 Unauthorized; body=429", "unauthorized"},
+		{-32603, refused + "403 Forbidden", "not_entitled"},
+		{-32603, refused + "429 Too Many Requests", "rate_limited"},
+		{-32603, refused + "500 Internal Server Error", "provider_error"},
+		{-32603, "", "provider_error"},
+	} {
+		if got := codexFailure(tc.code, tc.message); got != tc.want {
+			t.Errorf("%d %q is %q, want %q", tc.code, tc.message, got, tc.want)
+		}
+	}
+}
+
 func TestCodexQuotaDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -97,6 +119,11 @@ func codexFixture(t *testing.T, ctx context.Context, scenario string) *exec.Cmd 
 	cmd.Dir = t.TempDir()
 	cmd.Env = append(cmd.Environ(), "TOKENBIT_TEST_CODEX_FIXTURE="+scenario)
 	return cmd
+}
+
+var codexRefusals = map[string]string{
+	"login-expired":  "failed to fetch codex rate limits: GET https://fixture.invalid/usage failed: 401 Unauthorized; body=fictional sensitive response",
+	"provider-error": "fictional sensitive response",
 }
 
 func TestCodexFixtureProcess(t *testing.T) {
@@ -186,8 +213,11 @@ func TestCodexFixtureProcess(t *testing.T) {
 	case "refresh-request":
 		fmt.Fprintln(os.Stdout, `{"id":"refresh","method":"account/chatgptAuthTokens/refresh"}`)
 		return
-	case "provider-error":
-		fmt.Fprintln(os.Stdout, `{"id":3,"error":{"code":-32603,"message":"fictional sensitive response"}}`)
+	}
+	if message := codexRefusals[scenario]; message != "" {
+		if err := output.Encode(map[string]any{"id": 3, "error": map[string]any{"code": -32603, "message": message}}); err != nil {
+			t.Fatal(err)
+		}
 		return
 	}
 	window := func(minutes, used int) map[string]any {

@@ -1,12 +1,18 @@
 package main
 
-import "runtime"
+import (
+	"strings"
+)
 
-// quotaMessage says in words what a query of a quota came to.
-func quotaMessage(code string) string {
+// quotaMessage says in words what a query of a quota came to, and what the
+// reader can do about it.
+func quotaMessage(client, code string) string {
+	if client == "opencode" && code == "unauthorized" {
+		code = "invalid_key"
+	}
 	for _, message := range quotaMessages {
 		if message.key == code {
-			return message.name.String()
+			return strings.ReplaceAll(message.name.String(), "{tool}", pnClientName(client))
 		}
 	}
 	return say("暂时读不到额度", "The quota cannot be read for now")
@@ -23,51 +29,38 @@ var quotaMessages = []named{
 	{"history_unavailable", words{"无法读取桌面历史", "The desktop history cannot be read"}},
 	{"network_error", words{"网络连接失败", "No network connection"}},
 	{"partial_response", words{"只返回了部分窗口", "Only some windows came back"}},
-	{"missing_key", words{"缺少有效的 Go 密钥", "No valid Go key"}},
-	{"invalid_key", words{"缺少有效的 Go 密钥", "No valid Go key"}},
+	{"missing_key", words{"环境变量里没有 Go 密钥", "No Go key in the environment"}},
+	{"invalid_key", words{"Go 密钥失效，请重新登录 OpenCode Go", "The Go key fails: sign in to OpenCode Go again"}},
 	{"go_snapshot_unavailable", words{"暂时无法读取 OpenCode 数据库", "The OpenCode database cannot be read now"}},
-	{"go_active_unavailable", words{"OpenCode 没有选中 Go 连接", "OpenCode has no Go connection selected"}},
-	{"go_login_missing", words{"OpenCode 没有保存 Go 密钥", "OpenCode has no Go key saved"}},
+	{"go_active_unavailable", words{"先在 OpenCode 里登录 Go", "Sign in to Go in OpenCode first"}},
+	{"go_login_missing", words{"先在 OpenCode 里登录 Go", "Sign in to Go in OpenCode first"}},
 	{"duplicate_credential", words{"同一密钥已在查询", "The same key is already in use"}},
-	{"credential_changed", words{"Go 密钥换过了", "The Go key has changed"}},
-	{"relay_missing", words{"等待 Claude 状态栏", "Waiting for the Claude status line"}},
-	{"relay_stale", words{"等待新的状态栏读数", "Waiting for a new status line reading"}},
+	{"credential_changed", words{"Go 密钥换过了，请关掉再打开", "New Go key: turn it off and on"}},
+	{"relay_missing", words{"状态栏还没接到 Tokenbit", "The status line is not connected yet"}},
+	{"relay_stale", words{"等 Claude Code 的下一次回答", "Waiting for the next answer of Claude Code"}},
 	{"relay_invalid", words{"状态栏转发的内容有误", "The status line sent something wrong"}},
 	{"relay_scope_mismatch", words{"状态栏转发的内容有误", "The status line sent something wrong"}},
-	{"account_changed", words{"登录的账号换过了", "Another account is signed in"}},
-	{"account_mismatch", words{"登录的账号换过了", "Another account is signed in"}},
+	{"account_changed", words{"账号换过了，请关掉再打开", "Another account: turn it off and on"}},
+	{"account_mismatch", words{"账号换过了，请关掉再打开", "Another account: turn it off and on"}},
 	{"identity_unavailable", words{"无法核对账号", "The account cannot be checked"}},
 	{"profile_mismatch", words{"无法核对账号", "The account cannot be checked"}},
 	{"unsupported_platform", macOnly},
 	{"profile_inactive", words{"来源已停用或目录变了", "The source is off or its folder moved"}},
-	{"auth_unavailable", words{"登录已失效", "The login has expired"}},
-	{"unauthorized", words{"登录已失效", "The login has expired"}},
-	{"usage_unavailable", words{"客户端没有返回额度", "The client sent no quota"}},
-	{"provider_unavailable", words{"客户端没有响应", "The client does not respond"}},
-	{"unsupported_protocol", words{"客户端版本不支持", "This client version is not supported"}},
+	{"auth_unavailable", words{"登录失效，请打开一次 {tool}", "Login expired: open {tool} once"}},
+	{"unauthorized", words{"登录失效，请打开一次 {tool}", "Login expired: open {tool} once"}},
+	{"usage_unavailable", words{"请更新 {tool}", "Update {tool} first"}},
+	{"provider_unavailable", words{"{tool} 没有响应", "{tool} does not respond"}},
+	{"client_missing", words{"没有找到 {tool}", "{tool} not found"}},
+	{"unsupported_protocol", words{"请更新 {tool}", "Update {tool} first"}},
 	{"rate_limited", words{"查询太频繁，稍后再试", "Too many checks, the next one waits"}},
 	{"no_windows", words{"没有返回额度窗口", "No quota window came back"}},
 	{"not_entitled", words{"账号没有访问权限", "The account has no access"}},
 	{"timeout", words{"查询超时", "The check timed out"}},
 	{"canceled", words{"查询中断了", "The check was interrupted"}},
 	{"invalid_response", words{"返回的内容无法识别", "The answer cannot be understood"}},
-	{"provider_error", words{"客户端报告了错误", "The client reported an error"}},
+	{"provider_error", words{"{tool} 没有答上来，稍后再查", "{tool} had no answer, checking again later"}},
 	{"unsupported_source", words{"不支持查询这个来源", "This source cannot be checked"}},
 	{"invalid_key_env", words{"环境变量的名称不对", "The environment variable name is wrong"}},
 }
 
 var macOnly = words{"只有 macOS 能查询", "Only macOS can check it"}
-
-func quotaEmptyStatus(sub string) string {
-	switch sub {
-	case "claude":
-		return say("等待 Claude 桌面用量记录", "Waiting for usage records of Claude desktop")
-	case "chatgpt":
-		return say("等待 Codex 用量记录", "Waiting for usage records of Codex")
-	case "google-ai-ultra":
-		if runtime.GOOS != "darwin" {
-			return macOnly.String()
-		}
-	}
-	return say("暂无本机额度记录", "No quota on record yet")
-}

@@ -135,6 +135,9 @@ func (s *Store) Query(ctx context.Context, q Request) (Report, error) {
 		if err = populateReportContext(ctx, tx, q, p, &r); err != nil {
 			return err
 		}
+		if err = r.subscriptions(ctx, tx, q, p); err != nil {
+			return err
+		}
 		if err = executeQueryCommand(ctx, tx, q, p, &r); err != nil {
 			return err
 		}

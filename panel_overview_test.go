@@ -216,7 +216,8 @@ func openOverview(t *testing.T, v *screen) *overviewPage {
 func TestOverviewShowsFiguresAndSwitchesRange(t *testing.T) {
 	usd, hit := 5280.07, .982
 	v := &screen{
-		Now: overviewNow, From: midnight(overviewNow), Until: overviewNow, Days: overviewDays(),
+		Found: found("claude", "chatgpt"),
+		Now:   overviewNow, From: midnight(overviewNow), Until: overviewNow, Days: overviewDays(),
 		Total:   stats{Token: 16_715_192_378, Output: 71_500_129, Requests: 100, Priced: 60, USD: &usd, Hit: &hit},
 		Windows: []allowance{left("codex", "chatgpt", "b00000000002", 10080, 17), stale(left("codex", "chatgpt", "a00000000001", 10080, 85), 48*time.Hour)},
 	}

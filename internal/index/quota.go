@@ -258,7 +258,7 @@ func (slot *quotaSlot) disable() {
 		slot.job.cancel()
 		slot.job = nil
 	}
-	if slot.Code == "credential_changed" { // nobody was asked, so nobody has to be spared
+	if slot.OwnerMends() {
 		slot.Failures, slot.RetryAt = 0, time.Time{}
 	}
 	slot.manual = false

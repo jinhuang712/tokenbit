@@ -2,6 +2,20 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.1 — 2026-12-23
+
+### Changed
+
+- **Tokenbit lists the plans that it finds**, no longer the same four on every computer. It goes by the usage and the quota readings that are already there. Finding a plan turns nothing on: each quota check stays off until you switch it on, and a small mark at Settings tells you once that there is a new plan. Your agent can add a plan that was not found.
+
+### Fixed
+
+- **The switches in Settings are easier to use.** They are larger, on and off look different at a glance, and the words beside a switch turn it on too.
+- **A quota check says what to do when it fails**, such as "Login expired: open Codex once", instead of "The client reported an error".
+- **Turning a check off and on asks again at once** after you signed in. Before, it could wait up to 15 minutes.
+- **The times of two quotas no longer run into each other** in a small window. The words give way, and an hourglass now marks a quota that may run out, as in the menu bar.
+- **The menu bar panel keeps the 5-hour quota after its reset.** It shows a dash until there is a new reading, and says why there is none yet.
+
 ## 0.1.0 — 2026-12-23
 
 The first public release, for macOS 13 or later, with a preview for Windows x64.

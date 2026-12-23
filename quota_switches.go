@@ -18,6 +18,7 @@ import (
 // now, and nothing else is ever queried.
 type quotaSwitch struct {
 	sub     string
+	signs   []string       // why it is listed
 	on      []quota.State  // what is queried now
 	offer   []quota.Source // what turning it on would query
 	blocked string         // why there is nothing to turn on
@@ -37,10 +38,12 @@ func (q quotaSwitch) actions() []index.QuotaAction {
 	return out
 }
 
+// quotaSwitches has one for each subscription that was found. Finding one
+// switches nothing on.
 func quotaSwitches(v *screen) []quotaSwitch {
 	var out []quotaSwitch
-	for _, slot := range defaultSubscriptionSlots {
-		one := quotaSwitch{sub: slot[1]}
+	for _, found := range v.Found {
+		one := quotaSwitch{sub: found.Subscription, signs: found.Signs}
 		for _, state := range v.Quota {
 			if state.Enabled && state.Subscription == one.sub {
 				one.on = append(one.on, state)
@@ -55,12 +58,38 @@ func quotaSwitches(v *screen) []quotaSwitch {
 // quotaClients are the clients whose login can be asked for the quota.
 var quotaClients = map[string]string{"chatgpt": "codex", "claude": "claude", "google-ai-ultra": "antigravity-cli", "opencode-go": "opencode"}
 
+// quotaClient is the client that can be asked here, or why there is none.
+func quotaClient(sub string) (client, blocked string) {
+	client = quotaClients[sub]
+	if client == "" {
+		return "", say("还不支持查询", "Cannot be checked yet")
+	}
+	if runtime.GOOS != "darwin" && (client == "codex" || client == "antigravity-cli") {
+		return "", macOnly.String()
+	}
+	return client, ""
+}
+
+// unmet are the subscriptions that the owner could have checked and has not
+// met on the configuration page.
+func unmet(r index.Report) []string {
+	var out []string
+	for _, found := range r.Found {
+		_, blocked := quotaClient(found.Subscription)
+		on := slices.ContainsFunc(r.Quota, func(q quota.State) bool { return q.Enabled && q.Subscription == found.Subscription })
+		if !found.Seen && blocked == "" && !on {
+			out = append(out, found.Subscription)
+		}
+	}
+	return out
+}
+
 // quotaOffer collects what a subscription can be queried with, each account
 // once, or says why there is nothing.
 func quotaOffer(v *screen, sub string) (offer []quota.Source, blocked string) {
-	client := quotaClients[sub]
-	if runtime.GOOS != "darwin" && (client == "codex" || client == "antigravity-cli") {
-		return nil, macOnly.String()
+	client, blocked := quotaClient(sub)
+	if blocked != "" {
+		return nil, blocked
 	}
 	profiles, blocked := usableProfiles(v.Profiles, client)
 	for _, p := range profiles {
@@ -198,7 +227,7 @@ func quotaWayTip(source quota.Source) string {
 	case "codex":
 		return say("请 Codex 只读地查询额度，先核对账号\n几分钟一次，只在桌面应用打开时", "Asks Codex for the quota, read-only, once the account matches\nEvery few minutes, only while the app is open")
 	case "claude":
-		return say("读取 claude-super-statusline 在本机留下的额度，不联网\n没有这个插件时，让 Agent 把 tokenbit claude-statusline 接到状态栏", "Reads the quota that claude-super-statusline keeps on this computer, without the network\nWithout that plugin, have your agent add tokenbit claude-statusline to the status line")
+		return say("Claude Code 只把额度告诉它的状态栏，读取时不联网\n告诉 Agent：“把我的状态栏接到 Tokenbit”", "Claude Code tells its quota only to its status line; reading it needs no network\nTell your agent: \"Connect my status line to Tokenbit\"")
 	case "antigravity-cli":
 		return say("请 Antigravity CLI 查询额度，无法核对账号，它可能会续期登录\n几分钟一次，只在桌面应用打开时", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nEvery few minutes, only while the app is open")
 	}

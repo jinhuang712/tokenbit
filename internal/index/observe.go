@@ -19,6 +19,7 @@ type scanner struct {
 	states    map[string]stream
 	prefs     meter.Preferences
 	status    Status
+	used      uses
 	failed    map[string]map[string]string
 	hot       []file
 	watchDirs []string
@@ -192,7 +193,8 @@ func (s *Store) loadScanner(ctx context.Context, notify func()) (scanner, error)
 	if err = json.Unmarshal(status, &a.status); err != nil {
 		return scanner{}, err
 	}
-	return a, nil
+	a.used, err = s.loadUses(ctx, a.status.Used)
+	return a, err
 }
 
 func (o *observer) initWatcher() {

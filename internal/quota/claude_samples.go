@@ -24,6 +24,16 @@ const (
 	claudeTailLimit   = 1 << 20
 )
 
+func claudeSampleFolder(home string) string {
+	return filepath.Join(home, "plugins", "claude-super-statusline", "samples")
+}
+
+// hasClaudeSamples reports that the plugin is there, whatever it has read.
+func hasClaudeSamples(projects string) bool {
+	info, err := os.Stat(claudeSampleFolder(filepath.Dir(projects)))
+	return err == nil && info.IsDir()
+}
+
 // claudeSamples is the newest quota among the sessions that were in use
 // within the life of a reading. An older one may be of another login, since
 // the record of a login does not say since when it holds.
@@ -32,7 +42,7 @@ func claudeSamples(projects string, s Source, now time.Time) []meter.Sample {
 	if s.Account = claudeOrganization(home); s.Account == "" {
 		return nil
 	}
-	folder, err := os.OpenRoot(filepath.Join(home, "plugins", "claude-super-statusline", "samples"))
+	folder, err := os.OpenRoot(claudeSampleFolder(home))
 	if err != nil {
 		return nil
 	}

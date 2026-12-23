@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jinhuang712/tokenbit/internal/meter"
@@ -84,7 +85,11 @@ func (s Source) Read(ctx context.Context, dir, profilePath, pin string) Result {
 		if samples := claudeSamples(profilePath, s, now); len(samples) > 0 {
 			return Result{Samples: samples}
 		}
-		return ReadClaude(dir, s, now)
+		r := ReadClaude(dir, s, now)
+		if r.Code == errClaudeMissing.Error() && hasClaudeSamples(profilePath) {
+			r.Code = errClaudeStale.Error()
+		}
+		return r
 	}
 	return Result{Code: "unsupported_source"}
 }
@@ -98,7 +103,25 @@ const (
 	claudeRelayInterval   = 30 * time.Second
 	initialFailureBackoff = 30 * time.Second
 	maxFailureBackoff     = 15 * time.Minute
+	missingLoginRetry     = time.Minute
 )
+
+// ownerMends are the failures that end when the owner signs in, or lets
+// another login be asked.
+var ownerMends = []string{
+	"auth_unavailable", "unauthorized", "identity_unavailable", "account_mismatch", "account_changed", "client_missing",
+	"go_login_missing", "go_active_unavailable", "missing_key", "invalid_key", "credential_changed", "duplicate_credential",
+}
+
+// OwnerMends reports a failure that says nothing against asking again as soon
+// as the owner turns the check off and on.
+func (s State) OwnerMends() bool { return slices.Contains(ownerMends, s.Code) }
+
+// loginMissing reports that OpenCode has no key yet, which is seen without
+// asking anybody.
+func (s State) loginMissing() bool {
+	return s.Code == "go_login_missing" || s.Code == "go_active_unavailable"
+}
 
 func (s State) Due(now time.Time, manual bool) bool {
 	return s.Enabled && !now.Before(s.RetryAt) && (!now.Before(s.Next) || manual && now.Sub(s.LastAttempt) >= manualRefreshCooldown)
@@ -158,6 +181,9 @@ func (s *State) recordFailure(now time.Time, retryAfter time.Duration) time.Dura
 	}
 	s.Failures = min(s.Failures, 31) + 1
 	delay := max(retryAfter, min(maxFailureBackoff, initialFailureBackoff<<min(s.Failures-1, 5)))
+	if s.loginMissing() {
+		delay = missingLoginRetry
+	}
 	if s.Client != "claude" {
 		s.RetryAt = now.Add(delay)
 	}

@@ -50,7 +50,7 @@ tokenbit price set --model MODEL --from 2026-12-01 --input 3 --output 15 --cache
 
 ### Who pays
 
-1. `tokenbit discover` lists the tools, folders, connections and accounts that were found. Add a folder that it does not know with `tokenbit profile add`.
+1. `tokenbit discover` lists the subscriptions, tools, folders, connections and accounts that were found. To add a subscription that is not among them, record its billing day. Add a folder that it does not know with `tokenbit profile add`.
 2. `tokenbit binding set` says who pays for a connection during some time. `--session` limits it to one session.
 3. `tokenbit alias set` gives an account a name. Do not use an email address or a key.
 

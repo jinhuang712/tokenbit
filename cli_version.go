@@ -10,7 +10,7 @@ import (
 
 // appVersion is the version in mygo.json, which the packages carry. A test
 // keeps them equal.
-const appVersion = "0.1.0"
+const appVersion = "0.1.1"
 
 const versionCommand = "version"
 

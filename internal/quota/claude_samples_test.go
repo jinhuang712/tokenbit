@@ -85,6 +85,19 @@ func TestSuperStatuslineGivesTheQuotaOfTheLogin(t *testing.T) {
 	}
 }
 
+// Without any session in use there is nothing to install, only to wait for.
+func TestAnIdlePluginIsNotAMissingOne(t *testing.T) {
+	h := newClaudeHome(t)
+	source := Source{Client: "claude", Profile: "p", Account: "claude-p", Subscription: "claude"}
+	if got := source.Read(t.Context(), t.TempDir(), h.projects(), ""); got.Code != "relay_missing" {
+		t.Error("without the plugin", got.Code)
+	}
+	h.session("yesterday", 20*time.Hour, 97)
+	if got := source.Read(t.Context(), t.TempDir(), h.projects(), ""); got.Code != "relay_stale" {
+		t.Error("with an idle plugin", got.Code)
+	}
+}
+
 func TestSuperStatuslineNeedsALoginAndItsOwnTranscripts(t *testing.T) {
 	h := newClaudeHome(t)
 	h.session("busy", time.Minute, 85)

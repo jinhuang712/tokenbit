@@ -19,6 +19,7 @@ func configScreen() *screen {
 		Settings:    meter.Preferences{Notifications: true, BillingDays: map[string]int{"claude": 15, "claude:org-a": 3}},
 		Aliases:     map[string]string{"org-a": "工作"},
 		Profiles:    []index.Source{{Client: "claude", Profile: "p"}, {Client: "opencode", Profile: "q"}},
+		Found:       found("chatgpt", "claude", "google-ai-ultra", "opencode-go"),
 		quotaAction: func(index.QuotaAction) {}, saveNotices: func(func(*meter.Notices)) {},
 	}
 }
@@ -64,7 +65,7 @@ func TestConfigSwitchesQueries(t *testing.T) {
 	v.Quota = []quota.State{{Source: source, Enabled: true, Code: "relay_stale"}}
 	actions = nil
 	tt = configTester(t, v)
-	if !tt.HasText("等待新的状态栏读数") {
+	if !tt.HasText("等 Claude Code 的下一次回答") {
 		t.Fatal(tt.Texts())
 	}
 	flip(t, tt, "Claude")
@@ -73,6 +74,70 @@ func TestConfigSwitchesQueries(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleSwitch, "ChatGPT"); ok {
 		t.Fatal("a subscription without a source has nothing to switch")
+	}
+}
+
+// The words beside a switch say what it is, so they switch it too.
+func TestTheWordsOfASwitchSwitchIt(t *testing.T) {
+	v := configScreen()
+	var actions []index.QuotaAction
+	v.quotaAction = func(a index.QuotaAction) { actions = append(actions, a) }
+	tt := configTester(t, v)
+	if err := tt.Click("Claude Code 状态栏"); err != nil || len(actions) != 1 || !actions[0].Enable {
+		t.Fatal(err, actions)
+	}
+	at, _ := tt.AccessByRole(ui.RoleSwitch, "Claude")
+	if at.Bounds.H < 36 {
+		t.Error("the switch is hard to hit", at.Bounds)
+	}
+}
+
+func TestConfigListsOnlyWhatWasFound(t *testing.T) {
+	v := configScreen()
+	v.Found = []index.Found{{Subscription: "claude", Signs: []string{"quota_reading", "usage"}}, {Subscription: "zai-coding", Signs: []string{"recorded"}}}
+	tt := configTester(t, v)
+	texts := tt.Texts()
+	for _, absent := range []string{"Google AI Ultra", "OpenCode Go", "重置机会快到期", "这台电脑上还没有发现订阅"} {
+		if slices.Contains(texts, absent) {
+			t.Error("lists", absent, texts)
+		}
+	}
+	if !slices.Contains(texts, "zai-coding") || !slices.Contains(texts, "还不支持查询") {
+		t.Error("a plan that was recorded is missing", texts)
+	}
+	if got := signsText(v.Found[0].Signs); got != "发现依据：本机有额度读数、近期有用量" {
+		t.Error(got)
+	}
+	v.Found = nil
+	if tt = configTester(t, v); !tt.HasText("这台电脑上还没有发现订阅") {
+		t.Error(tt.Texts())
+	}
+}
+
+func TestANewSubscriptionIsMarkedQuietly(t *testing.T) {
+	const row, foot = "新发现，额度查询还没打开", "新发现 2 份订阅，额度查询还没打开"
+	v := configScreen()
+	v.Fresh = []string{"claude", "chatgpt"}
+	v.Quota = []quota.State{{Client: "codex", Subscription: "chatgpt", Enabled: true, Code: "pending"}}
+	marks := func(name string) int {
+		tt, n := configTester(t, v), 0
+		for _, a := range tt.AccessAll() {
+			if strings.Contains(a.Name, name) {
+				n++
+			}
+		}
+		return n
+	}
+	if marks(row) != 1 || marks(foot) != 0 {
+		t.Error("the page marks the one whose check is off, and nothing else", marks(row), marks(foot))
+	}
+	v.Select = selection{Page: "economics"}
+	if marks(foot) != 1 {
+		t.Error("nothing leads to the page")
+	}
+	v.Fresh = nil
+	if marks(foot) != 0 {
+		t.Error("the mark stays")
 	}
 }
 
@@ -101,8 +166,10 @@ func TestQuotaHow(t *testing.T) {
 		{quota.State{Code: "ok", LastSuccess: at, Next: overviewNow.Add(time.Minute)}, configText{text: "Codex 当前登录", tip: "上次读到 " + at.Format("15:04") + "\n" + overviewNow.Add(time.Minute).Format("15:04") + " 再查"}},
 		{quota.State{Code: "pending"}, configText{text: "正在读取…"}},
 		{quota.State{Code: "timeout", LocalAsOf: at}, configText{text: "Codex 当前登录", tip: "上次读到 " + at.Format("15:04")}},
-		{quota.State{Code: "account_mismatch"}, configText{text: "登录的账号换过了", tip: "关掉再打开，就改查现在登录的账号", warns: true}},
-		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥换过了", tip: "关掉再打开，就改用新的密钥，旧密钥的读数会清掉", warns: true}},
+		{quota.State{Code: "account_mismatch"}, configText{text: "账号换过了，请关掉再打开", tip: "关掉再打开，就改查现在登录的账号", warns: true}},
+		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥换过了，请关掉再打开", tip: "关掉再打开，就改用新的密钥，旧密钥的读数会清掉", warns: true}},
+		{quota.State{Code: "unauthorized"}, configText{text: "登录失效，请打开一次 Codex", warns: true}},
+		{quota.State{Code: "client_missing"}, configText{text: "没有找到 Codex", warns: true}},
 	} {
 		if got := how(tc.state); got != tc.want {
 			t.Errorf("%+v, want %+v", got, tc.want)

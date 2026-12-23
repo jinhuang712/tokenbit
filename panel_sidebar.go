@@ -43,7 +43,7 @@ func pnSidebar(v *screen, nav func(selection)) {
 			pnSubRow(it, sel, nav)
 		}
 		ui.Spacer()
-		pnNav("settings", navName{say("配置", "Settings"), sel.Page == "config"}, func() { nav(selection{Page: "config"}) })
+		pnConfigNav(v, sel, nav)
 	})
 }
 
@@ -99,7 +99,24 @@ func (n navName) draw() {
 	pnText(n.text, 14, pnSub)
 }
 
-func pnNav(icon string, name navName, tap func()) {
+// pnConfigNav leads to the configuration page. A small mark tells that there
+// are new subscriptions, until the page has shown them.
+func pnConfigNav(v *screen, sel selection, nav func(selection)) {
+	name := navName{say("配置", "Settings"), sel.Page == "config"}
+	pnNav("settings", name, func() { nav(selection{Page: "config"}) }, func() {
+		if n := len(v.Fresh); n > 0 && !name.on {
+			ui.Spacer()
+			pnSpot(pnSwitchOn, say("新发现 ", "Found ")+amount(int64(n), "份订阅", "plan")+say("，额度查询还没打开", " without a quota check"))
+		}
+	})
+}
+
+// pnSpot is the small square that points at a row.
+func pnSpot(ink s.Color, why string) {
+	ui.Box().Style(s.Width(6), s.Height(6), s.Shrink(0), s.Radius(1), s.Background(ink)).Label(why).Tooltip(why)
+}
+
+func pnNav(icon string, name navName, tap func(), after ...func()) {
 	tint := pnIcon
 	if name.on {
 		tint = pnInk
@@ -107,6 +124,9 @@ func pnNav(icon string, name navName, tap func()) {
 	pnNavRow(tap, func() {
 		glyph(icon, pnNavIcon, tint)
 		name.draw()
+		for _, draw := range after {
+			draw()
+		}
 	})
 }
 
@@ -144,8 +164,8 @@ type pnSubItem struct {
 	risk bool
 }
 
-// pnSubs lists the four subscriptions in a fixed order, then any other that
-// has a reading or is the current filter.
+// pnSubs lists the subscriptions that were found, then any other that has a
+// reading or is the current filter.
 func pnSubs(v *screen) []pnSubItem {
 	at := map[string]int{}
 	var out []pnSubItem
@@ -161,8 +181,8 @@ func pnSubs(v *screen) []pnSubItem {
 		}
 		out[i].risk = out[i].risk || risk
 	}
-	for _, slot := range defaultSubscriptionSlots {
-		add(slot[1], false)
+	for _, one := range v.Found {
+		add(one.Subscription, false)
 	}
 	for _, w := range v.Windows {
 		add(w.Subscription, w.Risk)

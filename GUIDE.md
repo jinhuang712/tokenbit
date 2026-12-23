@@ -22,9 +22,11 @@ The window has no title bar: drag it by any free place at its top or in the side
 
 Each square stands for 4% of a quota. The time below it is the reset. An amber quota may run out before that, at the pace since the window started or that of the latest seventh of the window, whichever is slower. Notices about it are on by default, once for each window.
 
-A reading lasts 15 minutes. After that Tokenbit shows it as an old one, with its age, and does not guess that the quota came back.
+A reading lasts 15 minutes. After that Tokenbit shows it as an old one, with its age, and does not guess that the quota came back. In the menu bar, a quota that has reset since its last reading shows a dash.
 
-Settings has a switch for each plan. All of them are off at first, and nothing goes online until you turn one on. Tokenbit then asks about every four minutes, or every minute when less than 10% is left or the reset is near. After an error it waits longer, up to 15 minutes.
+Settings lists the plans that Tokenbit found on this computer, by their usage and quota readings of the last weeks. A plan that is missing appears once your agent records its billing day. A small blue mark at Settings means that there is a new plan whose check is off. It goes away once you have looked.
+
+Each plan has a switch for its quota check. All of them are off at first, and nothing goes online until you turn one on. Tokenbit then asks about every four minutes, or every minute when less than 10% is left or the reset is near. After an error it waits longer, up to 15 minutes. When the error is about your login, sign in, then turn the switch off and on to ask at once.
 
 ### Codex
 

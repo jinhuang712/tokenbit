@@ -60,17 +60,18 @@ func glanceQuota(v *screen) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(glancePad), s.Gap(18)).Children(func() {
 		for _, a := range accounts {
-			glanceMoves.tableRow("account "+a.sub+a.id, func() { glanceAccount(a, now) })
+			glanceMoves.tableRow("account "+a.sub+a.id, func() { glanceAccount(a, whyOld(v, a), now) })
 		}
 	})
 }
 
-func glanceAccount(a pnAccount, now time.Time) {
+func glanceAccount(a pnAccount, why configText, now time.Time) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		glanceName(a)
 		for _, row := range glanceRows(a.windows) {
 			glanceRow(row, now)
 		}
+		glanceWhy(why)
 	})
 }
 
@@ -86,19 +87,52 @@ func glanceRow(row []allowance, now time.Time) {
 	})
 }
 
-// glanceAccounts keeps what still says something about now: accounts that were
-// read within a day, without the windows that have started again since.
+// whyOld is what keeps an account from a new reading.
+func whyOld(v *screen, a pnAccount) configText {
+	if !a.old() {
+		return configText{}
+	}
+	why := configText{text: say("额度查询未开启", "Quota checks are off")}
+	for _, state := range v.Quota {
+		if !state.Enabled || state.Subscription != a.sub {
+			continue
+		}
+		if why = (configText{warns: quotaFails(state)}); why.warns || state.Code == "relay_stale" {
+			why.text = quotaMessage(state.Client, state.Code)
+			return why
+		}
+	}
+	return why
+}
+
+// glanceWhy says under the windows of an account what keeps it from a reading.
+func glanceWhy(why configText) {
+	if why.text == "" {
+		return
+	}
+	ink := pnMute
+	if why.warns {
+		ink = pnWarn
+	}
+	pnText(why.text, 11.5, ink).Style(pnFit, s.AlignSelf(s.Start))
+}
+
+// ended reports a window that has started again since it was read, so that
+// nobody knows what is left of it.
+func (a allowance) ended(now time.Time) bool {
+	reset := !a.Reset.IsZero() && !a.Reset.After(now)
+	return reset || now.Sub(a.AsOf) > time.Duration(a.Minutes)*time.Minute
+}
+
+// glanceAccounts keeps the accounts that still say something about now: they
+// were read within a day, and one of their windows has not ended.
 func glanceAccounts(accounts []pnAccount, now time.Time) []pnAccount {
 	var out []pnAccount
 	for _, a := range accounts {
 		if now.Sub(a.newest()) > glanceFresh {
 			continue
 		}
-		a.windows = slices.DeleteFunc(slices.Clone(a.windows), func(w allowance) bool {
-			reset := !w.Reset.IsZero() && !w.Reset.After(now)
-			return reset || now.Sub(w.AsOf) > time.Duration(w.Minutes)*time.Minute
-		})
-		if len(a.windows) > 0 {
+		if slices.ContainsFunc(a.windows, func(w allowance) bool { return !w.ended(now) }) {
 			out = append(out, a)
 		}
 	}
@@ -134,6 +168,10 @@ func glanceName(a pnAccount) {
 // glanceWindow is a window as the overview draws it, without the words: the
 // clock says that a time is a reset, and the hourglass that it is the end.
 func glanceWindow(a allowance, now time.Time) {
+	if a.ended(now) {
+		glanceEnded(a, now)
+		return
+	}
 	ui.Row().Style(s.Height(pnSmallSquare.width()), s.Gap(9)).Label(pnWindowLabel(a, now)).Tooltip(pnWindowTip(a, now)).Children(func() {
 		pnSquare(glanceMoves, a, pnSmallSquare)
 		pnWindowFigure(a, pnSmallFigure)
@@ -146,6 +184,25 @@ func glanceWindow(a allowance, now time.Time) {
 	next.when.what = words{}
 	next.draw()
 }
+
+// glanceEnded keeps the place of a window that nobody has read since its reset.
+func glanceEnded(a allowance, now time.Time) {
+	none := 0.0
+	a.Remaining, a.Stale = &none, true
+	ui.Row().Style(s.Height(pnSmallSquare.width()), s.Gap(9)).Label(a.Length + " " + glanceReset()).Tooltip(pnAgo(a.AsOf, now)).Children(func() {
+		pnSquare(glanceMoves, a, pnSmallSquare)
+		ui.Column().Children(func() {
+			ui.Row().Style(s.Height(14), s.Align(s.Center), s.Gap(6)).Children(func() {
+				pnText(a.Length, pnSmallFigure.length, pnOld)
+				pnPoolLogos(a)
+			})
+			ui.Row().Style(s.Height(pnSmallFigure.height), s.Align(s.Baseline)).Children(func() { pnDigitsText("—", pnSmallFigure.share, pnOld, s.Medium) })
+		})
+	})
+	pnText(glanceReset(), 11.5, pnOld).Style(s.NoWrap(true))
+}
+
+func glanceReset() string { return say("已重置", "has reset") }
 
 func glanceToday(v *screen) { glanceMoves.line("today", func() { glanceUsed(v) }) }
 

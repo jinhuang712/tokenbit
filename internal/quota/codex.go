@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func Codex(ctx context.Context, s Source, home string) Result {
 	defer cancel()
 	cmd, cleanup, err := codexCommand(ctx)
 	if err != nil {
-		return Result{Code: commandFailure(ctx, "provider_unavailable")}
+		return Result{Code: startFailure(ctx, err)}
 	}
 	defer cleanup()
 	if err := os.Symlink(auth, filepath.Join(cmd.Dir, "auth.json")); err != nil {
@@ -121,7 +122,8 @@ type codexRPCMessage struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code int `json:"code"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	} `json:"error"`
 }
 
@@ -176,15 +178,41 @@ func decodeCodexResponse(msg codexRPCMessage, wantID int, result any) string {
 		return "invalid_response"
 	}
 	if msg.Error != nil {
-		if msg.Error.Code == -32601 || msg.Error.Code == -32602 {
-			return "unsupported_protocol"
-		}
-		return "provider_error"
+		return codexFailure(msg.Error.Code, msg.Error.Message)
 	}
 	if len(msg.Result) == 0 || msg.Result[0] != '{' || json.Unmarshal(msg.Result, result) != nil {
 		return "invalid_response"
 	}
 	return ""
+}
+
+// Codex reports a refused request as "GET address failed: 401 Unauthorized; …".
+var codexStatus = regexp.MustCompile(` failed: (\d{3})\b`)
+
+// codexFailure names what went wrong. The message can hold data of the user,
+// so nothing of it is passed on.
+func codexFailure(code int, message string) string {
+	const unknownMethod, invalidParams = -32601, -32602
+	if code == unknownMethod || code == invalidParams {
+		return "unsupported_protocol"
+	}
+	if strings.Contains(message, "authentication required") {
+		return "auth_unavailable"
+	}
+	if strings.Contains(message, "error sending request") {
+		return "network_error"
+	}
+	if status := codexStatus.FindStringSubmatch(message); status != nil {
+		switch status[1] {
+		case "401":
+			return "unauthorized"
+		case "403":
+			return "not_entitled"
+		case "429":
+			return "rate_limited"
+		}
+	}
+	return "provider_error"
 }
 
 type codexAccount struct {

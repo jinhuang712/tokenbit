@@ -60,6 +60,8 @@ type screen struct {
 	Expected             *index.ExpectedValue
 	Ledger               []index.LedgerEntry
 	Profiles             []index.Source
+	Found                []index.Found // the subscriptions that this computer shows signs of
+	Fresh                []string      // those that the owner has not met yet, with a check that is off
 	Now                  time.Time
 	Quota                []quota.State
 	Settings             meter.Preferences // on the configuration page

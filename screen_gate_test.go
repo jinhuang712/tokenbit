@@ -42,7 +42,7 @@ func (w *gatedWindow) mount(t *testing.T) {
 
 // arrive brings figures from the background, told apart by their requests.
 func (w *gatedWindow) arrive(sel selection, requests int64) {
-	w.gate.arrive(&screen{Select: sel, Now: overviewNow, From: midnight(overviewNow), Until: overviewNow, Days: overviewDays(), Total: stats{Requests: requests}})
+	w.gate.arrive(&screen{Select: sel, Found: found("chatgpt", "claude"), Now: overviewNow, From: midnight(overviewNow), Until: overviewNow, Days: overviewDays(), Total: stats{Requests: requests}})
 	w.Frame()
 }
 

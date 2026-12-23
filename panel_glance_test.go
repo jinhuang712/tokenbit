@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/jinhuang712/tokenbit/internal/quota"
 )
 
-func TestGlanceLeavesOutWhatIsNoLongerSo(t *testing.T) {
+func TestGlanceKeepsTheAccountsReadWithinADay(t *testing.T) {
 	ended := stale(left("claude-desktop", "claude", "one", 300, 100), 16*time.Hour)
 	ended.Reset = time.Time{}
 	kept := stale(left("claude-desktop", "claude", "one", 10080, 47), 16*time.Hour)
@@ -23,9 +25,43 @@ func TestGlanceLeavesOutWhatIsNoLongerSo(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, a := range got {
-		if len(a.windows) != 1 || a.windows[0].Minutes != 10080 {
-			t.Fatal("kept a window that has started again", a.windows)
+		if len(a.windows) != 2 || !a.windows[0].ended(overviewNow) || a.windows[1].ended(overviewNow) {
+			t.Fatal("a window that has started again keeps its place", a.windows)
 		}
+	}
+	v.Windows = []allowance{ended}
+	if got = glanceAccounts(pnAccounts(v), overviewNow); len(got) != 0 {
+		t.Fatal("kept an account of which nothing is known", got)
+	}
+}
+
+func TestGlanceSaysWhyAReadingIsOld(t *testing.T) {
+	ended := stale(left("claude-desktop", "claude", "one", 300, 100), 21*time.Hour)
+	ended.Reset = time.Time{}
+	v := &screen{Now: overviewNow, Windows: []allowance{ended, stale(left("claude-desktop", "claude", "one", 10080, 23), 21*time.Hour)}}
+	check := func(code string) quota.State {
+		return quota.State{Client: "claude", Subscription: "claude", Enabled: true, Code: code}
+	}
+	for _, tc := range []struct {
+		states []quota.State
+		want   string
+	}{
+		{nil, "额度查询未开启"},
+		{[]quota.State{check("relay_missing")}, "状态栏还没接到 Tokenbit"},
+		{[]quota.State{check("relay_stale")}, "等 Claude Code 的下一次回答"},
+	} {
+		v.Quota = tc.states
+		tt := ui.NewTesterWith(func() { glance(v, "", func() {}) }, glanceWidth, 200, ui.TesterOptions{Now: overviewNow})
+		texts := tt.Texts()
+		for _, want := range []string{"5h", "—", "已重置", "7d", "23", tc.want} {
+			if !slices.Contains(texts, want) {
+				t.Errorf("no %q in %q", want, texts)
+			}
+		}
+		if slices.Contains(texts, "100") {
+			t.Error("the share of a window that has ended is unknown", texts)
+		}
+		tt.Close()
 	}
 }
 

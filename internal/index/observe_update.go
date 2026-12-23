@@ -168,6 +168,9 @@ func classifyReadError(v file, err error) string {
 func (p *updatePass) appendBatchChange(prev stream, ch change) {
 	p.batch = append(p.batch, ch)
 	p.count += len(ch.events)
+	for _, v := range ch.events {
+		p.scanner.used.note(v.Client, v.Connection, v.At)
+	}
 	if p.segments != nil {
 		prior := sessionKey{prev.Profile, prev.Cursor.Session}
 		delete(p.segments[prior], ch.key)
@@ -265,6 +268,7 @@ func (p *updatePass) flush(ctx context.Context) error {
 	for i := range p.scanner.status.Sources {
 		updateSourceStatus(&p.scanner.status.Sources[i], p.scanner.failed, p.mode, now)
 	}
+	p.scanner.status.Used = p.scanner.used.list()
 	if err := p.scanner.store.commit(ctx, p.batch, p.scanner.status, p.scanner.prefs, p.scanner.reload); err != nil {
 		return err
 	}

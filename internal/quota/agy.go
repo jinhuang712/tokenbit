@@ -55,7 +55,7 @@ func Antigravity(ctx context.Context, s Source) Result {
 	// Reject old releases that might treat an unknown subcommand as a prompt.
 	help, err := run(true, "--help")
 	if err != nil {
-		return Result{Code: commandFailure(ctx, "provider_unavailable")}
+		return Result{Code: startFailure(ctx, err)}
 	}
 	if !strings.Contains(strings.Join(strings.Fields(string(help)), " "), "usage Show account quota usage") {
 		return Result{Code: "usage_unavailable"}

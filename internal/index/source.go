@@ -75,6 +75,7 @@ type Source struct {
 
 type Status struct {
 	Sources       []Source `json:"sources"`
+	Used          []Use    `json:"used,omitempty"` // left out of every answer, which has Found
 	SettingsError bool     `json:"invalid_preferences,omitempty"`
 	ProfilesError bool     `json:"invalid_profiles,omitempty"`
 }

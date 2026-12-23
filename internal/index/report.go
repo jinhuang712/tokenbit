@@ -143,6 +143,7 @@ type Report struct {
 	Checked  time.Time `json:"checked_at"`
 	Stale    bool      `json:"stale"`
 	Filter   Filter    `json:"filter"`
+	Found    []Found   `json:"found_subscriptions,omitzero"` // none is an answer too
 	Status
 	Coverage    Coverage          `json:"coverage"`
 	Totals      Summary           `json:"totals"`

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -39,7 +40,8 @@ type desktopLoop struct {
 	acts          chan func() bool // what the window asks for; true queries at once
 	started       time.Time
 	login         loginItem
-	unsaved       string // what the last change of a setting ran into
+	unsaved       string   // what the last change of a setting ran into
+	fresh         []string // what this visit of the configuration page has shown for the first time
 	quotaFailed   bool
 	minimized     bool
 	sel           selection
@@ -214,6 +216,9 @@ func (d *desktopLoop) queryAndRender(ctx context.Context) error {
 		return err
 	}
 	if !d.minimized {
+		if err = d.meet(ctx); err != nil {
+			return err
+		}
 		d.emitScreen(q)
 	}
 	d.cooldownTimer.Stop()
@@ -266,8 +271,21 @@ func (d *desktopLoop) postWindowNotification(ctx context.Context, w meter.Window
 	})
 }
 
+// meet keeps the marks of the new subscriptions for as long as the
+// configuration page is open, and counts them as seen from then on.
+func (d *desktopLoop) meet(ctx context.Context) error {
+	found := unmet(d.report)
+	if d.sel.Page != "config" {
+		d.fresh = found
+		return nil
+	}
+	d.fresh = slices.Compact(slices.Sorted(slices.Values(append(d.fresh, found...))))
+	return d.writer.MarkSeen(ctx, d.report.Found)
+}
+
 func (d *desktopLoop) emitScreen(q index.Request) {
 	v := toScreen(d.sel, d.report, q.Now)
+	v.Fresh = slices.Clone(d.fresh)
 	if d.quotaFailed {
 		v.Broken = say("额度查询已暂停，请检查本地存储后重新打开应用。", "Quota checks are paused. Check the local storage, then open the app again.")
 		v.Notice = v.Broken
