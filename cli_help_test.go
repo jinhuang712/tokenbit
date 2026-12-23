@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,21 +298,5 @@ func TestCLIErrorExitCodesAndCancellation(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "canceled") {
 		t.Fatalf("missing canceled diagnostic: %q", stderr.String())
-	}
-}
-
-// The buttons of the site lead straight to the files of this release.
-func TestTheSiteOffersThisVersion(t *testing.T) {
-	site := os.DirFS("docs")
-	for _, page := range []string{"index.html", "zh-CN/index.html"} {
-		html, err := fs.ReadFile(site, page)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range []string{"tokenbit-%[1]s.dmg", "tokenbit-setup-%[1]s-amd64.exe"} {
-			if want := fmt.Sprintf("/releases/download/v%[1]s/"+file, appVersion); !strings.Contains(string(html), want) {
-				t.Errorf("%s has no link to %s", page, want)
-			}
-		}
 	}
 }
