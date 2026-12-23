@@ -51,7 +51,7 @@ The pictures show sample data of a developer who does not exist. The interface s
 curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
 ```
 
-This puts Tokenbit in `/Applications` and the `tokenbit` command in `~/.local/bin`. Run it again to update.
+This puts Tokenbit in `/Applications`, and a command for your agent in `~/.local/bin`. Run it again to update.
 
 You can also take the disk image from the [releases](https://github.com/jinhuang712/tokenbit/releases). Tokenbit is not notarized by Apple, so macOS blocks a copy that a browser downloaded. After you move it to `/Applications`, run this once:
 
@@ -83,16 +83,19 @@ Your prompts and the answers stay out of its index, which holds counts, times, m
 
 ## Ask your agent
 
-The window is for looking. Everything else goes through the `tokenbit` command, which answers in JSON and works offline, so that a coding agent can use it:
+The window and the menu bar are for you. The `tokenbit` command is for your agent, be it Claude Code, Codex or another one that can run commands. Say this to it once:
 
-```sh
-tokenbit windows                                    # what is left of each quota
-tokenbit usage --group-by model --from 2026-12-01   # tokens and value
-tokenbit report                                     # this week and the week before
-tokenbit help                                       # every command and field
-```
+> Run `tokenbit help`, and use it when I ask about my AI usage or quotas.
 
-Tell your agent which day a plan is billed, or who pays for a login, and it records that with `tokenbit billing` or `tokenbit binding`. The [guide](GUIDE.md) has the details.
+Then talk to it in your own words:
+
+| You say | Your agent |
+|---|---|
+| How much of Claude is left? | reads the quota, and whether it lasts until the reset |
+| Did Opus get slower? | compares this week with the last one |
+| Claude is billed on the 12th. | records the day, and the window follows |
+
+The window changes no figure. When you know something that the logs do not say, tell your agent. Its reference is [CLI.md](CLI.md).
 
 ## Build it
 

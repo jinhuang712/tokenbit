@@ -35,11 +35,7 @@ The logs of Codex hold quota readings, and Tokenbit uses these first. With the s
 Claude Code has no command that tells the quota. It tells its status line, so Tokenbit needs one of these:
 
 - **[claude-super-statusline](https://github.com/jinhuang712/claude-code-super-statusline)** keeps the readings on your computer. Turn on Claude in Settings, and Tokenbit reads them. Nothing goes online.
-- **Your own [status line](https://code.claude.com/docs/en/statusline)** can pass on what it gets. Turn on Claude in Settings, then send the same JSON to the command below. `tokenbit discover` gives both values under `quota_refresh`.
-
-```sh
-tokenbit claude-statusline --profile PROFILE --account ACCOUNT
-```
+- **Your own [status line](https://code.claude.com/docs/en/statusline)** can pass on what it gets. Turn on Claude in Settings, then tell your agent: "Connect my status line to Tokenbit."
 
 Claude Code only tells the quota while you use it. The history of the Claude desktop app is read too, and shown apart, because it names neither the login nor the reset.
 
@@ -51,28 +47,15 @@ With the switch on, macOS runs [`agy usage --json`](https://antigravity.google/d
 
 With the switch on, Tokenbit asks the [usage interface](https://opencode.ai/docs/console/go/) of OpenCode with the key that OpenCode keeps. It stores a digest of the key, never the key. Further keys go into `TOKENBIT_GO_KEY`, or a name that starts with `TOKENBIT_GO_KEY_`.
 
-OpenCode publishes the limits of the plan in dollars. Tell Tokenbit which plan you have, and it uses these limits instead of an estimate:
-
-```sh
-tokenbit plan set --subscription opencode-go --plan go
-```
+OpenCode publishes the limits of the plan in dollars. Tell your agent which plan you have, and Tokenbit uses these limits instead of an estimate.
 
 ## Value
 
-The value is what the same tokens would cost at the public API prices. It is no invoice. A plus sign after an amount means that some requests use a model without a known price. Set a price yourself, in dollars per million tokens:
-
-```sh
-tokenbit price set --model MODEL --from 2026-12-01 --input 3 --output 15 --cache-read 0.3
-```
+The value is what the same tokens would cost at the public API prices. It is no invoice. A plus sign after an amount means that some requests use a model without a known price. Tell your agent to look the price up and record it.
 
 What a whole plan is worth comes from two readings of its weekly quota: the value of the tokens between them, divided by the share of the quota they used. Work on another computer uses the quota but is missing from the tokens, so it makes the estimate too low.
 
-A billing cycle is a calendar month until you name the day:
-
-```sh
-tokenbit billing set --subscription claude --day 12
-tokenbit payment add --subscription claude --at 2026-12-01 --usd 200
-```
+A billing cycle is a calendar month until the day is on record. Tell your agent: "Claude is billed on the 12th, and I paid $200 on December 1."
 
 ## Speed
 
@@ -80,38 +63,17 @@ The speed is the output, with thinking and tool calls, divided by the time from 
 
 ## More than one account
 
-The logs often do not say which account pays for a request. Tokenbit does not guess: what is unknown stays in the totals and is marked as such. You can record what you know.
+The logs often do not say which account pays for a request. Tokenbit does not guess: what is unknown stays in the totals and is marked as such. Tell your agent what you know:
 
-1. `tokenbit discover` lists the tools, folders, connections and accounts it found. Add a folder that it does not know with `tokenbit profile add`.
-2. `tokenbit binding set` says who pays for a connection during some time. `--session` limits it to one session.
-3. `tokenbit alias set` gives an account a name. Do not use an email address or a key.
+- who pays for a tool, and since when: "Since December 1, my work account pays for Claude Code."
+- a name for an account: "Call that account Work." Do not use an email address or a key.
+- a folder with logs that Tokenbit does not know: "Read the logs in this folder too."
 
-```sh
-tokenbit binding set --client claude --connection anthropic --profile PROFILE \
-  --account work --subscription claude --from 2026-12-01
-tokenbit alias set --account ACCOUNT --name Work
-```
+## Your agent
 
-## The command
+Your agent uses the `tokenbit` command, which reads what the app saved last. It never goes online by itself, but your agent sends the answers to its model, as it does with everything it reads. The app has to run once before the first answer.
 
-`tokenbit` answers in JSON, reads the last state that the app saved, and never goes online. The app has to run once before the first answer. On a Mac the install script links the command into `~/.local/bin`; the program itself is `Tokenbit.app/Contents/MacOS/Tokenbit`. On Windows it is `tokenbit.com`, in the folder of the app.
-
-| Command | Answer |
-|---|---|
-| `windows` | the latest reading of each quota, with its age and its forecast |
-| `usage` | requests, tokens and value, by model, project, day, session and more |
-| `models` | each model with its cost, cache hits and speed |
-| `economics` | billing cycles, the worth of the plans, resets |
-| `report` | a week beside the one before it |
-| `activity` | sessions by their last sign of life |
-| `discover`, `status` | what was found, and what could not be read |
-| `price`, `plan`, `billing`, `payment`, `reset`, `binding`, `alias`, `profile` | what you recorded; each can list, set or add, and remove |
-
-- `tokenbit help` explains every field, and `tokenbit usage --help` the flags of a command.
-- A date is a day of your time zone. `--from` is included and `--until` is not. `today` and `yesterday` work too. Only the dates of `price` are in UTC.
-- Lists hold 50 rows. `omitted` counts the rest, and `--limit 0` returns all of them. The totals always cover everything.
-- `null` means unknown, never zero.
-- The exit code is 1 when the index cannot be read, 2 for a wrong argument, and 130 when stopped.
+Say this to your agent once: "Run `tokenbit help`, and use it when I ask about my AI usage or quotas." If it cannot find the command, or needs more detail, point it to [CLI.md](CLI.md).
 
 ## Files
 

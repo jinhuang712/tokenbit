@@ -51,7 +51,7 @@ Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 都会在本机记�
 curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
 ```
 
-它把 Tokenbit 放进 `/Applications`，把 `tokenbit` 命令放进 `~/.local/bin`。再运行一次就是更新。
+它把 Tokenbit 放进 `/Applications`，把给 Agent 用的命令放进 `~/.local/bin`。再运行一次就是更新。
 
 也可以从 [Releases](https://github.com/jinhuang712/tokenbit/releases) 下载磁盘映像。Tokenbit 没有经过 Apple 公证，macOS 会拦下浏览器下载的版本。拖进 `/Applications` 以后运行一次：
 
@@ -81,18 +81,21 @@ Tokenbit 只知道这台电脑上发生的事。在其他电脑或网页里的�
 
 提问和回答的内容不进它的索引。索引里只有数量、时间、模型名称和路径的摘要。
 
-## 交给 Agent
+## 直接问你的 Agent
 
-窗口只用来看。其他事情都用 `tokenbit` 命令完成，它离线工作，输出 JSON，方便编程 Agent 使用：
+窗口和菜单栏给你看，`tokenbit` 命令给你的 Agent 用。Claude Code、Codex 或其他能运行命令的 Agent 都可以。第一次先告诉它：
 
-```sh
-tokenbit windows                                    # 每份额度还剩多少
-tokenbit usage --group-by model --from 2026-12-01   # Token 和估值
-tokenbit report                                     # 本周和上周
-tokenbit help                                       # 全部命令和字段
-```
+> 运行 `tokenbit help`，以后我问 AI 用量和额度就用它。
 
-告诉 Agent 某份订阅哪天扣费、某个登录由谁付费，它会用 `tokenbit billing` 或 `tokenbit binding` 登记。细节见[使用指南](GUIDE_CN.md)。
+然后用你自己的话说：
+
+| 你说 | Agent 做什么 |
+|---|---|
+| Claude 还剩多少？ | 查额度，看能不能撑到重置 |
+| Opus 变慢了吗？ | 比较这周和上周 |
+| Claude 每月 12 日扣费。 | 登记下来，窗口随之更新 |
+
+窗口不改任何数字。你知道而日志里没有的事，都告诉 Agent。它的参考手册是 [CLI.md](CLI.md)（英文）。
 
 ## 自己构建
 

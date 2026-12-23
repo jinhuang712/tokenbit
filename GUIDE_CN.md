@@ -35,11 +35,7 @@ Codex 的日志里有额度读数，Tokenbit 优先用它。打开开关后，ma
 Claude Code 没有查询额度的命令，只把额度告诉状态栏。所以需要下面任意一种：
 
 - **[claude-super-statusline](https://github.com/jinhuang712/claude-code-super-statusline)** 会把读数留在本机。在「配置」里打开 Claude，Tokenbit 就读这些读数，不联网。
-- **你自己的[状态栏脚本](https://code.claude.com/docs/en/statusline)** 可以把收到的 JSON 也送给下面的命令。先在「配置」里打开 Claude，两个值就在 `tokenbit discover` 的 `quota_refresh` 里。
-
-```sh
-tokenbit claude-statusline --profile PROFILE --account ACCOUNT
-```
+- **你自己的[状态栏脚本](https://code.claude.com/docs/en/statusline)** 可以把收到的内容转给 Tokenbit。先在「配置」里打开 Claude，再告诉 Agent：“把我的状态栏接到 Tokenbit。”
 
 只有在使用 Claude Code 的时候才有新读数。Claude 桌面应用的历史也会读取，单独列出，因为它没有写明登录和重置时间。
 
@@ -51,28 +47,15 @@ tokenbit claude-statusline --profile PROFILE --account ACCOUNT
 
 打开开关后，Tokenbit 用 OpenCode 保存的密钥查询它的[用量接口](https://opencode.ai/docs/console/go/)。Tokenbit 只保存密钥的摘要，不保存密钥。其他密钥放进 `TOKENBIT_GO_KEY`，或以 `TOKENBIT_GO_KEY_` 开头的变量。
 
-OpenCode 公布了套餐的美元上限。登记你的套餐以后，Tokenbit 用这个上限，不再估算：
-
-```sh
-tokenbit plan set --subscription opencode-go --plan go
-```
+OpenCode 公布了套餐的美元上限。告诉 Agent 你用的是哪个套餐，Tokenbit 就用这个上限，不再估算。
 
 ## 估值
 
-估值是同样的 Token 按公开的 API 价格要花多少钱，不是账单。金额后面的加号表示有些请求用的模型没有已知价格。可以自己登记价格，单位是每百万 Token 的美元：
-
-```sh
-tokenbit price set --model MODEL --from 2026-12-01 --input 3 --output 15 --cache-read 0.3
-```
+估值是同样的 Token 按公开的 API 价格要花多少钱，不是账单。金额后面的加号表示有些请求用的模型没有已知价格。可以让 Agent 查到价格，再登记进去。
 
 一整份订阅值多少，由两次每周额度读数算出：两次之间的用量估值，除以这段时间用掉的额度比例。在其他电脑上的用量占额度，却不在本机的 Token 里，会让结果偏低。
 
-账期默认是自然月，登记扣费日以后按扣费日算：
-
-```sh
-tokenbit billing set --subscription claude --day 12
-tokenbit payment add --subscription claude --at 2026-12-01 --usd 200
-```
+账期默认是自然月，登记扣费日以后按扣费日算。告诉 Agent：“Claude 每月 12 日扣费，12 月 1 日付了 200 美元。”
 
 ## 速度
 
@@ -80,38 +63,17 @@ tokenbit payment add --subscription claude --at 2026-12-01 --usd 200
 
 ## 多个账号
 
-日志常常不写明请求由哪个账号付费。Tokenbit 不猜：不知道的部分留在总量里，并且标出来。你知道的可以登记。
+日志常常不写明请求由哪个账号付费。Tokenbit 不猜：不知道的部分留在总量里，并且标出来。你知道的可以告诉 Agent：
 
-1. `tokenbit discover` 列出发现的工具、目录、连接和账号。它不认识的目录用 `tokenbit profile add` 加进来。
-2. `tokenbit binding set` 登记一条连接在一段时间里由谁付费，`--session` 只登记一个会话。
-3. `tokenbit alias set` 给账号起名称。请不要用邮箱或密钥。
+- 某个工具从什么时候起由谁付费：“从 12 月 1 日起，Claude Code 由工作账号付费。”
+- 账号的名称：“把这个账号叫做工作。”请不要用邮箱或密钥。
+- Tokenbit 不认识的日志目录：“这个目录里的日志也要读。”
 
-```sh
-tokenbit binding set --client claude --connection anthropic --profile PROFILE \
-  --account work --subscription claude --from 2026-12-01
-tokenbit alias set --account ACCOUNT --name 工作
-```
+## 你的 Agent
 
-## 命令行
+Agent 用 `tokenbit` 命令查询桌面应用上次保存的内容。命令本身从不联网，但 Agent 会把查到的结果发给它的模型，和它读到的其他内容一样。桌面应用先运行过一次才有结果。
 
-`tokenbit` 输出 JSON，读桌面应用上次保存的状态，从不联网。桌面应用先运行过一次才有结果。在 Mac 上，安装脚本把命令链接到 `~/.local/bin`，程序本身是 `Tokenbit.app/Contents/MacOS/Tokenbit`。在 Windows 上是应用目录里的 `tokenbit.com`。
-
-| 命令 | 回答 |
-|---|---|
-| `windows` | 每份额度的最新读数、读数的时间和预测 |
-| `usage` | 请求、Token 和估值，可按模型、项目、日期、会话等汇总 |
-| `models` | 每个模型的花费、缓存命中和速度 |
-| `economics` | 账期、订阅的价值、重置 |
-| `report` | 一周和它的前一周 |
-| `activity` | 会话，按最后一次活动排列 |
-| `discover`、`status` | 发现了什么，哪些读不了 |
-| `price`、`plan`、`billing`、`payment`、`reset`、`binding`、`alias`、`profile` | 你登记的内容，都可以列出、登记和撤销 |
-
-- `tokenbit help` 解释每个字段，`tokenbit usage --help` 列出一条命令的参数。
-- 日期是你所在时区的一天。含 `--from`，不含 `--until`。也可以写 `today` 和 `yesterday`。只有 `price` 的日期按 UTC。
-- 列表最多 50 行，`omitted` 写出省略了几行，`--limit 0` 返回全部。合计总是覆盖全部。
-- `null` 表示不知道，不表示零。
-- 退出码 1 表示读不到索引，2 表示参数不对，130 表示被中断。
+第一次先告诉 Agent：“运行 `tokenbit help`，以后我问 AI 用量和额度就用它。”如果它找不到命令，或者需要更多细节，让它读 [CLI.md](CLI.md)（英文）。
 
 ## 文件
 

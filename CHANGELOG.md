@@ -14,7 +14,7 @@ The first public release, for macOS 13 or later, with a preview for Windows x64.
 - **Billing cycles** with what a plan would be worth at API prices, and how much of it you used.
 - **Report** that puts a week beside the one before it.
 - **Menu bar** item on macOS with all quotas in a small panel.
-- **`tokenbit` command** that answers in JSON and works offline, for scripts and coding agents.
+- **A command for your agent**, `tokenbit`, so that you can ask it about your usage and tell it what the logs do not say.
 - English and Chinese, after the language of the system.
 
 ### Good to know
