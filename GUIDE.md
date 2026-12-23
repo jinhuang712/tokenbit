@@ -34,7 +34,7 @@ The logs of Codex hold quota readings, and Tokenbit uses these first. With the s
 
 Claude Code has no command that tells the quota. It tells its status line, so Tokenbit needs one of these:
 
-- **[claude-super-statusline](https://github.com/jinhuang712/claude-code-super-statusline)** keeps the readings on your computer. Turn on Claude in Settings, and Tokenbit reads them. Nothing goes online.
+- **[claude-super-statusline](https://github.com/jinhuang712/claude-super-statusline)** keeps the readings on your computer. Turn on Claude in Settings, and Tokenbit reads them. Nothing goes online.
 - **Your own [status line](https://code.claude.com/docs/en/statusline)** can pass on what it gets. Turn on Claude in Settings, then tell your agent: "Connect my status line to Tokenbit."
 
 Claude Code only tells the quota while you use it. The history of the Claude desktop app is read too, and shown apart, because it names neither the login nor the reset.

@@ -34,7 +34,7 @@ Codex 的日志里有额度读数，Tokenbit 优先用它。打开开关后，ma
 
 Claude Code 没有查询额度的命令，只把额度告诉状态栏。所以需要下面任意一种：
 
-- **[claude-super-statusline](https://github.com/jinhuang712/claude-code-super-statusline)** 会把读数留在本机。在「配置」里打开 Claude，Tokenbit 就读这些读数，不联网。
+- **[claude-super-statusline](https://github.com/jinhuang712/claude-super-statusline)** 会把读数留在本机。在「配置」里打开 Claude，Tokenbit 就读这些读数，不联网。
 - **你自己的[状态栏脚本](https://code.claude.com/docs/en/statusline)** 可以把收到的内容转给 Tokenbit。先在「配置」里打开 Claude，再告诉 Agent：“把我的状态栏接到 Tokenbit。”
 
 只有在使用 Claude Code 的时候才有新读数。Claude 桌面应用的历史也会读取，单独列出，因为它没有写明登录和重置时间。

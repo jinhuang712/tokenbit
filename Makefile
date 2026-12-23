@@ -15,6 +15,7 @@ windows: # Tokenbit.exe, and its installer where NSIS is installed
 	GOOS=windows GOARCH=amd64 GOFLAGS= go build -trimpath -ldflags="-s -w" -o resources/windows-amd64/tokenbit.com ./tools/console
 	go tool mygo build -platform windows/amd64 -o $(OUT)
 
+# The website is on the branch `site`, which has its own copy of these pictures.
 pictures: # every page with the sample data, for the README and the site
 	mkdir -p docs/pictures
 	TOKENBIT_PICTURES="$(CURDIR)/docs/pictures" go test -count=1 -run TestPictures .

@@ -62,7 +62,7 @@ tokenbit alias set --account ACCOUNT --name Work
 
 ### The quota of Claude Code
 
-Claude Code tells its quota only to its status line. Without [claude-super-statusline](https://github.com/jinhuang712/claude-code-super-statusline), let the status line of the owner send the JSON that it gets to this command as well. The owner turns on Claude in Settings first; `tokenbit discover` then gives both values under `quota_refresh`.
+Claude Code tells its quota only to its status line. Without [claude-super-statusline](https://github.com/jinhuang712/claude-super-statusline), let the status line of the owner send the JSON that it gets to this command as well. The owner turns on Claude in Settings first; `tokenbit discover` then gives both values under `quota_refresh`.
 
 ```sh
 tokenbit claude-statusline --profile PROFILE --account ACCOUNT
