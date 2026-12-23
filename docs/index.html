@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokenbit: see what your AI plans have left</title>
+<meta name="description" content="A quiet desktop app that reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
+<meta name="theme-color" content="#e9ecf0">
+<link rel="canonical" href="https://project.huangjin.online/tokenbit/">
+<link rel="alternate" hreflang="en" href="https://project.huangjin.online/tokenbit/">
+<link rel="alternate" hreflang="zh-CN" href="https://project.huangjin.online/tokenbit/zh-CN/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tokenbit: see what your AI plans have left">
+<meta property="og:description" content="A quiet desktop app that reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
+<meta property="og:url" content="https://project.huangjin.online/tokenbit/">
+<meta property="og:image" content="https://project.huangjin.online/tokenbit/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<script src="copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<div class="wrap">
+  <header class="top">
+    <a class="name" href="./"><img src="icon.svg" width="28" height="28" alt="">Tokenbit</a>
+    <a href="https://github.com/jinhuang712/tokenbit/blob/main/GUIDE.md">Guide</a>
+    <a href="https://github.com/jinhuang712/tokenbit">GitHub</a>
+    <a href="zh-CN/" lang="zh-CN">中文</a>
+  </header>
+
+  <main id="main">
+    <div class="hero">
+      <div>
+        <h1>See what your AI plans have left</h1>
+        <p>Tokenbit reads the logs that your coding tools already keep on your computer. It shows each quota, when it resets, and what you used, in the menu bar and in one quiet window.</p>
+        <div class="actions">
+          <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.0/tokenbit-0.1.0.dmg">Download for Mac</a>
+          <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.0/tokenbit-setup-0.1.0-amd64.exe">Windows preview</a>
+        </div>
+      </div>
+      <div class="menu">
+        <div class="bar" aria-hidden="true">
+          <span class="lit"><svg viewBox="0 0 15 15" fill="currentColor"><g opacity=".3"><path d="M1 1h3.6v3.6H1zM1 5.7h3.6v3.6H1z"/></g><g opacity=".55"><path d="M5.7 1h3.6v3.6H5.7zM5.7 5.7h3.6v3.6H5.7z"/></g><path d="M10.4 1H14v3.6h-3.6zM10.4 5.7H14v3.6h-3.6zM1 10.4h3.6V14H1zM5.7 10.4h3.6V14H5.7zM10.4 10.4H14V14h-3.6z"/></svg></span>
+          <span>Tue 16:40</span>
+        </div>
+        <img class="panel" src="pictures/menu-bar-en.png" width="672" height="916" alt="The panel of the menu bar: what is left of the quotas of ChatGPT, Claude, Google AI Ultra and OpenCode Go, and the tokens of today">
+      </div>
+    </div>
+
+    <fieldset class="pages">
+      <legend class="skip">Pages of Tokenbit</legend>
+      <input type="radio" name="page" id="overview" checked>
+      <input type="radio" name="page" id="models">
+      <input type="radio" name="page" id="speed">
+      <input type="radio" name="page" id="cycles">
+      <input type="radio" name="page" id="report">
+      <input type="radio" name="page" id="plan">
+      <div class="tabs"><label for="overview">Overview</label><label for="models">Models</label><label for="speed">Speed</label><label for="cycles">Billing cycles</label><label for="report">Report</label><label for="plan">One plan</label></div>
+      <div class="page overview">
+        <p>What is left, and what you used. Amber means that your pace may empty a quota before it resets.</p>
+        <div class="shot"><img src="pictures/overview-en.png" width="2260" height="1520" alt="The overview, with sample data"></div>
+      </div>
+      <div class="page models">
+        <p>Which models did the work, day by day, and what the same tokens would cost at API prices.</p>
+        <div class="shot"><img src="pictures/models-en.png" width="2260" height="1520" alt="The models page, with sample data" loading="lazy"></div>
+      </div>
+      <div class="page speed">
+        <p>How many tokens each model writes in a second, measured from the times in the logs.</p>
+        <div class="shot"><img src="pictures/speed-en.png" width="2260" height="1520" alt="The speed of the models, with sample data" loading="lazy"></div>
+      </div>
+      <div class="page cycles">
+        <p>What a plan is worth at API prices, and how much of it you have used.</p>
+        <div class="shot"><img src="pictures/cycles-en.png" width="2260" height="1520" alt="The billing cycles page, with sample data" loading="lazy"></div>
+      </div>
+      <div class="page report">
+        <p>This week beside the same part of the week before.</p>
+        <div class="shot"><img src="pictures/report-en.png" width="2260" height="1520" alt="The report page, with sample data" loading="lazy"></div>
+      </div>
+      <div class="page plan">
+        <p>Everything about a single plan: its worth, its quotas and its models.</p>
+        <div class="shot"><img src="pictures/claude-en.png" width="2260" height="1520" alt="The page of the Claude plan, with sample data" loading="lazy"></div>
+      </div>
+    </fieldset>
+
+    <section>
+      <h2>It reads what is already there</h2>
+      <p class="lead">No proxy, no hooks and no account. Tokenbit never writes to your tools.</p>
+      <table>
+        <thead><tr><th>Tool</th><th>Usage</th><th>Quota</th></tr></thead>
+        <tbody>
+        <tr><td><img class="logo" src="logos/openai.svg" alt="">Codex</td><td>session logs</td><td>session logs, or a check with your Codex login on macOS</td></tr>
+        <tr><td><img class="logo" src="logos/claude.svg" alt="">Claude Code</td><td>session logs</td><td>what your status line was told</td></tr>
+        <tr><td><img class="logo" src="logos/antigravity.svg" alt="">Antigravity</td><td>conversations of the app and the CLI</td><td>a check with your CLI login on macOS</td></tr>
+        <tr><td><img class="logo" src="logos/opencode.svg" alt="">OpenCode</td><td>its database</td><td>a check with your OpenCode Go key</td></tr>
+        <tr><td><img class="logo" src="logos/gemini.svg" alt="">Gemini CLI</td><td>session logs</td><td>none</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="two">
+      <div>
+        <h2>Nothing leaves until you say so</h2>
+        <p>Quota checks are off at first. A check asks only the service of that plan, with the login that the tool already has. Tokenbit has no server and collects no telemetry. Prompts and answers stay out of its index.</p>
+      </div>
+      <div>
+        <h2>Honest about what it cannot know</h2>
+        <p>Tokenbit sees this computer only. Work on another machine uses your quota and is missing from the tokens. The value is an estimate at public API prices and not an invoice. <a href="https://github.com/jinhuang712/tokenbit/blob/main/SOURCES.md">How each figure is made</a></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Let your agent ask</h2>
+      <p class="lead">The window is for looking. The <code>tokenbit</code> command answers the same questions in JSON, without the network.</p>
+      <dl class="asks">
+      <dt>How much of Claude is left?</dt><dd class="line"><code>tokenbit windows --subscription claude</code></dd>
+      <dt>Which project used the most this month?</dt><dd class="line"><code>tokenbit usage --group-by project --sort tokens --from 2026-12-01</code></dd>
+      <dt>Did my models get slower this week?</dt><dd class="line"><code>tokenbit report</code></dd>
+      <dt>Claude is billed on the 12th.</dt><dd class="line"><code>tokenbit billing set --subscription claude --day 12</code></dd>
+      </dl>
+    </section>
+
+    <section class="install" id="install">
+      <h2>Install</h2>
+      <h3>macOS 13 or later, Apple silicon and Intel</h3>
+      <div class="line"><code>curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash</code><button type="button" data-copy="Copied">Copy</button></div>
+      <p>It puts Tokenbit in Applications and the command in <code>~/.local/bin</code>. Run it again to update. Tokenbit is not notarized by Apple: if you use the disk image, the <a href="https://github.com/jinhuang712/tokenbit#install">README</a> says how to open it.</p>
+      <h3>Windows x64, preview</h3>
+      <p>Run the <a href="https://github.com/jinhuang712/tokenbit/releases/latest">installer</a>. It is not signed, so SmartScreen may ask first. The menu bar item, opening at login and the quota checks for ChatGPT and Google AI Ultra are for macOS only.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Tokenbit 0.1.0 is open source under the <a href="https://github.com/jinhuang712/tokenbit/blob/main/LICENSE">MIT license</a>, by <a href="https://huangjin.online/">Huang Jin</a>. The pictures show sample data.</p>
+    <p>The logos belong to their owners. Tokenbit is not affiliated with OpenAI, Anthropic, Google or OpenCode.</p>
+  </footer>
+</div>
+</body>
+</html>

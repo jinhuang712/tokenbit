@@ -1,0 +1,101 @@
+package main
+
+import (
+	"runtime"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jinhuang712/tokenbit/internal/index"
+	"github.com/jinhuang712/tokenbit/internal/quota"
+)
+
+const (
+	codexAccount = "a1b2c3d4e5f6a7b8c9d0e1f2"
+	codexOther   = "b1b2c3d4e5f6a7b8c9d0e1f2"
+)
+
+func TestQuotaOffer(t *testing.T) {
+	early, late := overviewNow.Add(-time.Hour), overviewNow
+	routes := []index.Route{
+		{Client: "claude", Profile: "p", Subscription: "claude", Account: "old", Last: early},
+		{Client: "claude", Profile: "p", Subscription: "claude", Account: "work", Last: late},
+		{Client: "claude", Profile: "elsewhere", Subscription: "claude", Account: "home", Last: late},
+		{Client: "codex", Profile: "p", Creator: codexAccount, Last: early},
+	}
+	for _, tc := range []struct {
+		name, sub string
+		profile   index.Source
+		windows   []allowance
+		keys      []string
+		want      []string
+		blocked   string
+	}{
+		{name: "claude is who used it last", sub: "claude", profile: index.Source{Client: "claude"}, want: []string{"work"}},
+		{name: "claude without an account", sub: "claude", profile: index.Source{Client: "claude", Profile: "q"}, want: []string{"claude-q"}},
+		{name: "go login", sub: "opencode-go", profile: index.Source{Client: "opencode"}, want: []string{"go-local"}},
+		{name: "go connection", sub: "opencode-go", profile: index.Source{Client: "opencode", OpenCodeLoginStore: "database"}, want: []string{"go-active"}},
+		{name: "go keys of the environment", sub: "opencode-go", profile: index.Source{Client: "opencode"}, keys: []string{"TOKENBIT_GO_KEY", "TOKENBIT_GO_KEY_WORK"}, want: []string{"go-local", "go-default", "go-key-work"}},
+		{name: "an extra folder has no login", sub: "opencode-go", profile: index.Source{Client: "opencode", ExtraProfile: true}, blocked: "还没有登录的记录"},
+		{name: "disabled", sub: "claude", profile: index.Source{Client: "claude", Status: "disabled"}, blocked: "来源已停用"},
+		{name: "missing", sub: "claude", profile: index.Source{Client: "claude", Status: "not_found"}, blocked: "没有发现 Claude"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.profile.Profile = pnOr(tc.profile.Profile, "p")
+			offer, blocked := quotaOffer(&screen{Profiles: []index.Source{tc.profile}, Routes: routes, Windows: tc.windows, GoKeys: tc.keys}, tc.sub)
+			var got []string
+			for _, source := range offer {
+				got = append(got, source.Account)
+			}
+			if !slices.Equal(got, tc.want) || len(got) == 0 && blocked != tc.blocked {
+				t.Fatal(got, blocked)
+			}
+		})
+	}
+}
+
+func TestQuotaOfferForLocalClients(t *testing.T) {
+	v := &screen{
+		Profiles: []index.Source{{Client: "codex", Profile: "p"}, {Client: "antigravity-cli", Profile: "q"}},
+		Windows:  []allowance{{Client: "codex", Profile: "p", Account: codexOther, AsOf: overviewNow}},
+		Routes:   []index.Route{{Client: "codex", Profile: "p", Creator: codexAccount, Last: overviewNow.Add(-time.Hour)}},
+	}
+	for sub, account := range map[string]string{"chatgpt": codexOther, "google-ai-ultra": quota.CurrentAgy} {
+		offer, blocked := quotaOffer(v, sub)
+		if runtime.GOOS != "darwin" {
+			if len(offer) != 0 || blocked != macOnly.String() {
+				t.Error(sub, offer, blocked)
+			}
+			continue
+		}
+		if len(offer) != 1 || offer[0].Account != account {
+			t.Error(sub, offer, blocked)
+		}
+	}
+}
+
+func TestQuotaSwitchActions(t *testing.T) {
+	login := quota.Source{Client: "opencode", Profile: "p", Subscription: "opencode-go", Account: quota.OpenCodeLogin}
+	key := quota.Source{Client: "opencode", Profile: "p", Subscription: "opencode-go", Account: "go-key-work", KeyEnv: "TOKENBIT_GO_KEY_WORK"}
+	v := &screen{Profiles: []index.Source{{Client: "opencode", Profile: "p", OpenCodeLoginStore: "database"}}}
+	active := login
+	active.Account = quota.OpenCodeActive
+	if got := quotaSwitches(v)[3].actions(); !slices.Equal(got, []index.QuotaAction{{Source: active, Enable: true}}) {
+		t.Fatal(got)
+	}
+	// Turning it off revokes every grant, also one whose folder is gone.
+	v.Profiles = nil
+	v.Quota = []quota.State{{Source: login, Enabled: true}, {Source: active}, {Source: key, Enabled: true}}
+	if got := quotaSwitches(v)[3].actions(); !slices.Equal(got, []index.QuotaAction{{Source: login}, {Source: key}}) {
+		t.Fatal(got)
+	}
+}
+
+func TestGoKeysNamesOnlyItsOwnVariables(t *testing.T) {
+	t.Setenv("TOKENBIT_GO_KEY_WORK", "x")
+	t.Setenv("TOKENBIT_GO_KEY_EMPTY", "")
+	t.Setenv("OPENAI_API_KEY", "x")
+	if got := goKeys(); !slices.Contains(got, "TOKENBIT_GO_KEY_WORK") || slices.Contains(got, "TOKENBIT_GO_KEY_EMPTY") || slices.Contains(got, "OPENAI_API_KEY") {
+		t.Fatal(got)
+	}
+}

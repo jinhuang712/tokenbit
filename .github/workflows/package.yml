@@ -1,0 +1,73 @@
+name: Package
+
+# Builds the packages, starts each one with sample logs as a user would, and keeps them with the
+# pictures of that run. ci.yml and release.yml call it.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: 0
+  GOFLAGS: -tags=mygo_nowebview
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: make macos
+      - name: Start it
+        run: tools/smoke/macos.sh dist/darwin-universal/tokenbit-*.dmg "$(jq -r .version mygo.json)" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-macos
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/darwin-universal/*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The commands of "make windows", which this machine has no make for.
+      - name: Build
+        run: |
+          GOFLAGS= go build -trimpath -ldflags="-s -w" -o resources/windows-amd64/tokenbit.com ./tools/console
+          go tool mygo build -platform windows/amd64 -o dist
+      - name: Start it
+        shell: pwsh
+        run: |
+          $version = (Get-Content mygo.json | ConvertFrom-Json).version
+          $installer = Get-ChildItem dist/windows-amd64 -Filter 'tokenbit-setup-*.exe' | Select-Object -First 1
+          tools/smoke/windows.ps1 $installer.FullName $version "$env:RUNNER_TEMP\pictures"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-windows
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows
+          path: dist/windows-amd64/tokenbit-setup-*.exe
+          if-no-files-found: error

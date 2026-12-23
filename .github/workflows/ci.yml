@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CGO_ENABLED: 0
+  GOFLAGS: -tags=mygo_nowebview
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - name: Draw every page
+        shell: bash
+        run: |
+          mkdir pages
+          TOKENBIT_PICTURES="$PWD/pages" go test -count=1 -run TestPictures -v . | grep -E "read the logs|^ok"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages-${{ matrix.os }}
+          path: pages
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck get.sh tools/smoke/macos.sh
+      - name: The licences are those of the packages
+        run: test -s THIRD_PARTY_LICENSES && test -s LICENSE
+
+  package:
+    uses: ./.github/workflows/package.yml

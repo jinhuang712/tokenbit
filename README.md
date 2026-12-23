@@ -1,0 +1,112 @@
+<div align="center">
+
+<img src="assets/icon.png" alt="Tokenbit's icon: nine squares, some lit" width="104">
+
+# Tokenbit
+
+**See what your AI plans have left, and what you used.**
+
+[![CI](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml/badge.svg)](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jinhuang712/tokenbit?include_prereleases&label=release&color=56677f)](https://github.com/jinhuang712/tokenbit/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-56677f)](LICENSE)
+
+[Website](https://project.huangjin.online/tokenbit/) · [Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [中文](README_CN.md)
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/overview-en.gif" alt="The overview: tokens and value of today, daily usage of the last 30 days, and what is left of the quotas of ChatGPT, Claude, Google AI Ultra and OpenCode Go" width="900"></picture>
+
+</div>
+
+Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own.
+
+## What it shows
+
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/models-en.png"><img src="docs/pictures/models-en.gif" alt="The models page"></picture><br><b>Models</b><br>Tokens, value, cache hits and output of each model, day by day.</td>
+<td width="50%"><img src="docs/pictures/speed-en.png" alt="The speed of the models"><br><b>Speed</b><br>Tokens per second of each model, from the times in the logs.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/cycles-en.png" alt="The billing cycles page"><br><b>Billing cycles</b><br>What a plan would be worth at API prices, and how much of it you used.</td>
+<td><img src="docs/pictures/report-en.png" alt="The report page"><br><b>Report</b><br>This week beside the same part of the week before.</td>
+</tr>
+</table>
+
+The window keeps up while you work: new figures roll in within seconds, and what did not change stays still. A quota turns amber when your pace would empty it before it resets, and Tokenbit can send a notification.
+
+On a Mac, the same quotas are one click away in the menu bar.
+
+<div align="center">
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/menu-bar-en.png"><img src="docs/pictures/menu-bar-en.gif" alt="The panel of the menu bar: what is left of each quota, and the tokens and the value of today" width="336"></picture>
+
+</div>
+
+The pictures show sample data of a developer who does not exist. The interface speaks English and Chinese, and follows the language of your system.
+
+## Install
+
+### macOS 13 or later
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
+```
+
+This puts Tokenbit in `/Applications` and the `tokenbit` command in `~/.local/bin`. Run it again to update.
+
+You can also take the disk image from the [releases](https://github.com/jinhuang712/tokenbit/releases). Tokenbit is not notarized by Apple, so macOS blocks a copy that a browser downloaded. After you move it to `/Applications`, run this once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Tokenbit.app
+```
+
+### Windows x64, preview
+
+Run the installer from the [releases](https://github.com/jinhuang712/tokenbit/releases). It is not signed, so SmartScreen may ask first: choose *More info*, then *Run anyway*. The menu bar item, opening at login and the quota checks for ChatGPT and Google AI Ultra are for macOS only.
+
+## What it reads
+
+| Tool | Usage | Quota |
+|---|---|---|
+| Codex | session logs | session logs, or a check with your Codex login (macOS) |
+| Claude Code | session logs | readings of your status line ([how](GUIDE.md#claude-code)) |
+| Antigravity | conversations of the app and the CLI | a check with your CLI login (macOS) |
+| OpenCode | its database | a check with your OpenCode Go key |
+| Gemini CLI | session logs | none |
+
+Tokenbit only knows what happened on this computer. Work on another machine or in a browser counts toward the quota, and is missing from the tokens and the value.
+
+## What leaves your computer
+
+Nothing, until you switch on a quota check in Settings. A check then asks the service of that plan, with the login that the tool already has, about every four minutes while Tokenbit runs. Tokenbit has no server and collects no telemetry.
+
+Your prompts and the answers stay out of its index, which holds counts, times, model names and digests of the paths.
+
+## Ask your agent
+
+The window is for looking. Everything else goes through the `tokenbit` command, which answers in JSON and works offline, so that a coding agent can use it:
+
+```sh
+tokenbit windows                                    # what is left of each quota
+tokenbit usage --group-by model --from 2026-12-01   # tokens and value
+tokenbit report                                     # this week and the week before
+tokenbit help                                       # every command and field
+```
+
+Tell your agent which day a plan is billed, or who pays for a login, and it records that with `tokenbit billing` or `tokenbit binding`. The [guide](GUIDE.md) has the details.
+
+## Build it
+
+You need Go 1.27.3 or later. Tokenbit is written in Go with [MyGo](https://github.com/egoist/mygo), with native controls and without a web view.
+
+```sh
+make test       # the tests
+make macos      # dist/darwin-universal/Tokenbit.app and a disk image
+make windows    # dist/windows-amd64/Tokenbit.exe, and an installer with NSIS
+make sample     # a home folder with sample logs, to try the app without yours
+```
+
+[SOURCES.md](SOURCES.md) describes the formats of the logs, and what the figures cannot tell. The plan of the project lives in `project.pmo`, in Chinese; read it with [pmo](https://github.com/jinhuang712/pmo).
+
+## License
+
+[MIT](LICENSE). The works inside the packages and their licences are in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). The logos of the tools come from [Lobe Icons](https://github.com/lobehub/lobe-icons) and belong to their owners. Tokenbit is not affiliated with OpenAI, Anthropic, Google or OpenCode.

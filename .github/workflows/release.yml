@@ -1,0 +1,86 @@
+name: Release
+
+# A release is a tag vX.Y.Z on a commit of main. It builds and starts the packages (package.yml),
+# publishes them with the section of that version in CHANGELOG.md, and then installs the release
+# with get.sh on a clean Mac. Started by hand it does everything but the publishing.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Version and notes
+        id: version
+        run: |
+          version="$(jq -r .version mygo.json)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::tag $GITHUB_REF_NAME is not v$version"; exit 1; }
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::the tag is not on main"; exit 1; }
+          fi
+          awk -v heading="## $version " '
+            /^## / { if (found) exit; if (index($0, heading) == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          sed -E -i "s#\]\(([A-Za-z0-9_./-]+\.md(\#[^)]*)?)\)#](https://github.com/$GITHUB_REPOSITORY/blob/v$version/\1)#g" notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  package:
+    needs: check
+    uses: ./.github/workflows/package.yml
+
+  publish:
+    needs: [check, package]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{package-*,notes}'
+          merge-multiple: true
+      - name: Publish
+        run: |
+          sha256sum tokenbit-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Tokenbit $VERSION" --notes-file notes.md tokenbit-* SHA256SUMS
+
+  install:
+    needs: [check, publish]
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Install it as the README says
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/get.sh" | bash
+          [[ "$("$HOME/.local/bin/tokenbit" version | jq -r .version)" == "$VERSION" ]]
+          spctl --status || true
+          xattr /Applications/Tokenbit.app

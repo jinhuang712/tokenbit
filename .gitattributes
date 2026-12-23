@@ -1,0 +1,6 @@
+*.pmo binary merge=pmo diff=pmo
+.gitattributes merge=pmo-attrs
+# pmo: generated docs, do not edit this block
+design/DESIGNS.md merge=pmo-doc
+design/UIUX.md merge=pmo-doc
+# pmo: end
