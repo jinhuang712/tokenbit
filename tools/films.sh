@@ -9,7 +9,7 @@ trap 'rm -rf "$frames"' EXIT
 
 draw() {
   mkdir -p "$frames/$1"
-  TOKENBIT_FILMS="$frames/$1" TOKENBIT_FILM_LANGUAGE=$1 go test -count=1 -run TestFilms .
+  TOKENBIT_FILMS="$frames/$1" TOKENBIT_FILM_LANGUAGE=$1 go test -count=1 -run TestFilms ./src/pages
 }
 
 # A film keeps the times of its frames, and the colors that all of it needs.
@@ -26,7 +26,7 @@ wait "$english"
 wait "$chinese"
 mkdir -p "$out"
 for language in en zh; do
-  for film in overview models menu-bar; do
+  for film in tour overview models menu-bar; do
     encode "$frames/$language/$film" "$out/$film-$language.gif"
   done
 done

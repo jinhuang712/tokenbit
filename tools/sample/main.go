@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/jinhuang712/tokenbit/internal/sample"
+	"github.com/jinhuang712/tokenbit/src/sample"
 )
 
 func main() {

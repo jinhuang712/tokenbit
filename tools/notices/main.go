@@ -61,7 +61,7 @@ func write(ctx context.Context) error {
 			one.addTo(folders)
 		}
 	}
-	folders["icons"] = "Lobe Icons, https://github.com/lobehub/lobe-icons"
+	folders["src/pages/icons"] = "Lobe Icons, https://github.com/lobehub/lobe-icons"
 	var notices []notice
 	for _, folder := range slices.Sorted(maps.Keys(folders)) {
 		found, err := read(folder, folders[folder])
@@ -75,7 +75,7 @@ func write(ctx context.Context) error {
 }
 
 func dependencies(ctx context.Context, system string) ([]listed, error) {
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,Standard,Module", "-tags=mygo_nowebview", ".")
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,Standard,Module", "-tags=mygo_nowebview", "./src")
 	cmd.Env = append(os.Environ(), "GOOS="+system, "CGO_ENABLED=0")
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()

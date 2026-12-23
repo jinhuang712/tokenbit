@@ -8,28 +8,29 @@
 
 [![CI](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml/badge.svg)](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jinhuang712/tokenbit?include_prereleases&label=release&color=56677f)](https://github.com/jinhuang712/tokenbit/releases)
+[![Pure Go with MyGo](https://img.shields.io/badge/pure_Go-MyGo-56677f)](https://github.com/egoist/mygo)
 [![License: MIT](https://img.shields.io/badge/license-MIT-56677f)](LICENSE)
 
 [Website](https://project.huangjin.online/tokenbit/) · [Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [中文](README_CN.md)
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/overview-en.gif" alt="The overview: tokens and value of today, daily usage of the last 30 days, and what is left of the quotas of ChatGPT, Claude, Google AI Ultra and OpenCode Go" width="900"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/tour-en.gif" alt="A tour of the window: the overview, the models, their speed, the billing cycles, the report, the settings and the page of one plan" width="900"></picture>
 
 </div>
 
 Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own.
 
+Tokenbit is written in **pure Go** with [MyGo](https://github.com/egoist/mygo): native controls in one program, without cgo and without a web view.
+
 ## What it shows
 
-<table>
-<tr>
-<td width="50%"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/models-en.png"><img src="docs/pictures/models-en.gif" alt="The models page"></picture><br><b>Models</b><br>Tokens, value, cache hits and output of each model, day by day.</td>
-<td width="50%"><img src="docs/pictures/speed-en.png" alt="The speed of the models"><br><b>Speed</b><br>Tokens per second of each model, from the times in the logs.</td>
-</tr>
-<tr>
-<td><img src="docs/pictures/cycles-en.png" alt="The billing cycles page"><br><b>Billing cycles</b><br>What a plan would be worth at API prices, and how much of it you used.</td>
-<td><img src="docs/pictures/report-en.png" alt="The report page"><br><b>Report</b><br>This week beside the same part of the week before.</td>
-</tr>
-</table>
+| Page | What it tells |
+|---|---|
+| **Overview** | what is left of each quota, and what the day used |
+| **Models** | tokens, value, cache hits and output of each model, day by day |
+| **Speed** | tokens per second of each model, from the times in the logs |
+| **Billing cycles** | what a plan would be worth at API prices, and how much of it you used |
+| **Report** | this week beside the same part of the week before |
+| **One plan** | its quota, its value and its models on one page |
 
 The window keeps up while you work: new figures roll in within seconds, and what did not change stays still. A quota turns amber when your pace would empty it before it resets, and Tokenbit can send a notification.
 
@@ -99,13 +100,27 @@ The window changes no figure. When you know something that the logs do not say, 
 
 ## Build it
 
-You need Go 1.27.3 or later. Tokenbit is written in Go with [MyGo](https://github.com/egoist/mygo), with native controls and without a web view.
+You need Go 1.27.3 or later.
 
 ```sh
 make test       # the tests
 make macos      # dist/darwin-universal/Tokenbit.app and a disk image
 make windows    # dist/windows-amd64/Tokenbit.exe, and an installer with NSIS
 make sample     # a home folder with sample logs, to try the app without yours
+```
+
+```
+src/
+├── pages/      draws the window and the panel of the menu bar
+├── desktop/    runs them, and refreshes the figures
+├── cli/        answers your agent
+├── adapter/    reads the logs of Claude Code, Antigravity, Gemini CLI and OpenCode
+├── codex/      reads the logs of Codex
+├── quota/      asks for the quotas
+├── meter/      the prices, the plans and the forecast
+├── index/      keeps the counts, and answers the pages and the commands
+├── sample/     writes the sample logs
+└── console/    the `tokenbit` command in a Windows terminal
 ```
 
 [SOURCES.md](SOURCES.md) describes the formats of the logs, and what the figures cannot tell. The plan of the project lives in `project.pmo`, in Chinese; read it with [pmo](https://github.com/jinhuang712/pmo).

@@ -52,7 +52,7 @@ jobs:
       # The commands of "make windows", which this machine has no make for.
       - name: Build
         run: |
-          GOFLAGS= go build -trimpath -ldflags="-s -w" -o resources/windows-amd64/tokenbit.com ./tools/console
+          GOFLAGS= go build -trimpath -ldflags="-s -w" -o resources/windows-amd64/tokenbit.com ./src/console
           go tool mygo build -platform windows/amd64 -o dist
       - name: Start it
         shell: pwsh

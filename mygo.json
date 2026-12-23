@@ -5,6 +5,7 @@
   "version": "0.1.1",
   "copyright": "© 2026 Jin Huang",
   "license": "MIT",
+  "main": "./src",
   "icon": "assets/icon.png",
   "resources": ["LICENSE", "THIRD_PARTY_LICENSES"],
   "macos": {

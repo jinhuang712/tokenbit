@@ -8,28 +8,29 @@
 
 [![CI](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml/badge.svg)](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jinhuang712/tokenbit?include_prereleases&label=release&color=56677f)](https://github.com/jinhuang712/tokenbit/releases)
+[![Pure Go with MyGo](https://img.shields.io/badge/pure_Go-MyGo-56677f)](https://github.com/egoist/mygo)
 [![License: MIT](https://img.shields.io/badge/license-MIT-56677f)](LICENSE)
 
 [官网](https://project.huangjin.online/tokenbit/zh-CN/) · [使用指南](GUIDE_CN.md) · [更新日志](CHANGELOG.md) · [English](README.md)
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-zh.png"><img src="docs/pictures/overview-zh.gif" alt="总览：今天的 Token 和估值、近 30 天的每日用量，以及 ChatGPT、Claude、Google AI Ultra 和 OpenCode Go 的余量" width="900"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-zh.png"><img src="docs/pictures/tour-zh.gif" alt="依次走过窗口的每个页面：总览、模型分析、速度、周期账本、报告、配置和单份订阅" width="900"></picture>
 
 </div>
 
 Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 都会在本机记下自己的用量。Tokenbit 读这些日志，放进一个窗口：额度还剩多少，用了多少 Token，按 API 价格值多少钱，每个模型输出有多快。它不改动这些工具，也不需要注册账号。
 
+Tokenbit 用**纯 Go** 和 [MyGo](https://github.com/egoist/mygo) 写成：原生控件，单个程序，不用 cgo，也没有网页视图。
+
 ## 能看到什么
 
-<table>
-<tr>
-<td width="50%"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/models-zh.png"><img src="docs/pictures/models-zh.gif" alt="模型分析"></picture><br><b>模型分析</b><br>每个模型逐日的 Token、估值、缓存命中和输出。</td>
-<td width="50%"><img src="docs/pictures/speed-zh.png" alt="模型速度"><br><b>速度</b><br>每个模型每秒输出多少 Token，按日志里的时间算。</td>
-</tr>
-<tr>
-<td><img src="docs/pictures/cycles-zh.png" alt="周期账本"><br><b>周期账本</b><br>一份订阅按 API 价格值多少，已经用掉多少。</td>
-<td><img src="docs/pictures/report-zh.png" alt="报告"><br><b>报告</b><br>这一周和前一周的同一段时间放在一起。</td>
-</tr>
-</table>
+| 页面 | 内容 |
+|---|---|
+| **总览** | 每份额度还剩多少，今天用了多少 |
+| **模型分析** | 每个模型逐日的 Token、估值、缓存命中和输出 |
+| **速度** | 每个模型每秒输出多少 Token，按日志里的时间算 |
+| **周期账本** | 一份订阅按 API 价格值多少，已经用掉多少 |
+| **报告** | 这一周和前一周的同一段时间放在一起 |
+| **单份订阅** | 它的额度、价值和模型放在一页 |
 
 工作时窗口会自己更新：新的数字几秒内滚动到位，没变的保持不动。按目前的速度会在重置前用完的额度显示成琥珀色，也可以发通知。
 
@@ -99,13 +100,27 @@ Tokenbit 只知道这台电脑上发生的事。在其他电脑或网页里的�
 
 ## 自己构建
 
-需要 Go 1.27.3 或更新版本。Tokenbit 用 Go 和 [MyGo](https://github.com/egoist/mygo) 写成，用原生控件，不含网页视图。
+需要 Go 1.27.3 或更新版本。
 
 ```sh
 make test       # 测试
 make macos      # dist/darwin-universal/Tokenbit.app 和磁盘映像
 make windows    # dist/windows-amd64/Tokenbit.exe，装了 NSIS 时还有安装程序
 make sample     # 一个带示例日志的用户目录，不用自己的数据也能试
+```
+
+```
+src/
+├── pages/      画窗口和菜单栏面板
+├── desktop/    运行它们，更新数字
+├── cli/        回答你的 Agent
+├── adapter/    读 Claude Code、Antigravity、Gemini CLI 和 OpenCode 的日志
+├── codex/      读 Codex 的日志
+├── quota/      查询额度
+├── meter/      价格、订阅和预测
+├── index/      保存计数，回答页面和命令
+├── sample/     写示例日志
+└── console/    Windows 终端里的 `tokenbit` 命令
 ```
 
 [SOURCES.md](SOURCES.md) 写明各种日志的格式和数字的局限。项目计划在 `project.pmo` 里，用 [pmo](https://github.com/jinhuang712/pmo) 阅读。

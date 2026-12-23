@@ -3,9 +3,6 @@ pmo.html
 /dist/
 # Real usage of this machine, for design reviews only.
 /testdata/real/
-/zz_*_test.go
+zz_*_test.go
 # Built by make windows.
 /resources/
-/docs/pictures/settings-*.png
-/docs/pictures/month-*.png
-/docs/pictures/claude-*.png

@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           mkdir pages
-          TOKENBIT_PICTURES="$PWD/pages" go test -count=1 -run TestPictures -v . | grep -E "read the logs|^ok"
+          TOKENBIT_PICTURES="$PWD/pages" go test -count=1 -run TestPictures -v ./src/pages | grep -E "read the logs|^ok"
       - uses: actions/upload-artifact@v7
         with:
           name: pages-${{ matrix.os }}

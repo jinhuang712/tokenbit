@@ -66,4 +66,4 @@ Measured on an Apple M5 Pro with 1,000 made-up Codex logs that hold 100,000 answ
 | `tokenbit usage` over seven days, 95th percentile | 160 ms |
 | Processor while idle, of one core | 0.18% |
 
-`go test ./internal/index -run '^$' -bench '^BenchmarkEconomics$' -benchmem` repeats the measurement of the billing cycles.
+`go test ./src/index -run '^$' -bench '^BenchmarkEconomics$' -benchmem` repeats the measurement of the billing cycles.
