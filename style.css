@@ -98,6 +98,10 @@ section > .lead + * { margin-top: 30px; }
 .track li:first-child::before { left: 18px; background: var(--amber); transform-origin: left; transition: transform 1.7s .3s; }
 .track .glyph, .track i { position: absolute; top: 0; left: 0; }
 .track i { top: 5px; width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+.fresh { grid-template-columns: 20fr 45fr auto; margin-top: 34px; }
+.fresh li:not(:last-child)::before { left: 28px; background: #c3ccd8; transition: none; }
+.fresh li { align-content: start; }
+.fresh + .hints { margin-top: 34px; }
 .warn:has(.full) .track li:first-child::before { transform: scaleX(0); transition: none; }
 
 /* Five tools run into Tokenbit, and it answers in three places. */
