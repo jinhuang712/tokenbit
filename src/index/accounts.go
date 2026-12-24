@@ -13,6 +13,7 @@ import (
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
+// resolveCopiesSQL is for a part of the changed requests.
 const resolveCopiesSQL = `
  WITH evidence AS MATERIALIZED (
  SELECT id,
@@ -27,7 +28,7 @@ const resolveCopiesSQL = `
   count(DISTINCT subscription||'|'||kind) FILTER(WHERE request_account!='' AND binding='local_binding') AS plans,
   max(subscription) FILTER(WHERE request_account!='' AND binding='local_binding') AS direct_plan,
   max(kind) FILTER(WHERE request_account!='' AND binding='local_binding') AS direct_kind
- FROM facts WHERE id IN changed AND measured GROUP BY id HAVING count(*)>1
+ FROM facts WHERE id IN (SELECT id FROM changed WHERE id>? AND id<=?) AND measured GROUP BY id HAVING count(*)>1
  ), decision AS (
  SELECT *,disputed OR direct_count>1 AS conflict,
   disputed OR direct_count>1 OR CASE WHEN direct_count=1 THEN direct_conflict OR plans>1 ELSE ambiguous OR inconsistent_plan END AS plan_conflict
@@ -108,8 +109,8 @@ func (s *Store) importV2() error {
 // Copies with the same stable request ID contribute one measurement. Prefer
 // direct account evidence independently of the winning measurement. Never let
 // lexical filename order decide between incompatible manual assignments.
-func resolveCopies(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) error {
-	replays, err := findReplayedResponses(ctx, tx, prefs)
+func resolveCopies(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) error {
+	replays, err := findReplayedResponses(ctx, tx, prefs, part)
 	if err != nil {
 		return err
 	}
@@ -121,8 +122,8 @@ func resolveCopies(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) er
 	return nil
 }
 
-func findReplayedResponses(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, resolveCopiesSQL)
+func findReplayedResponses(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, resolveCopiesSQL, part.after, part.until)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +255,7 @@ func (w *writer) checkFactReprice(rows *sql.Rows) (repriceUpdate, int64, bool, e
 	nano, price := w.prefs.Estimate(e)
 	same := attr.Account == prevAccount && attr.AccountBasis == prevBasis &&
 		attr.Subscription == prevSub && attr.Kind == prevKind && attr.Basis == prevBinding &&
-		price == prevPrice && equalNano(nano, prevNano)
+		price == meter.Relabel(prevPrice) && equalNano(nano, prevNano) // a new date alone would write the whole ledger again
 	if same {
 		return repriceUpdate{}, rowid, false, nil
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jinhuang712/tokenbit/src/meter"
+	"github.com/jinhuang712/tokenbit/src/version"
 )
 
 func TestCodexQuotaProtocol(t *testing.T) {
@@ -158,7 +159,7 @@ func TestCodexFixtureProcess(t *testing.T) {
 	read("initialize", 1, func(p map[string]any) bool {
 		capabilities, _ := p["capabilities"].(map[string]any)
 		client, _ := p["clientInfo"].(map[string]any)
-		return capabilities["experimentalApi"] == true && client["version"] == "0.0.8"
+		return capabilities["experimentalApi"] == true && client["version"] == version.Number
 	})
 	switch scenario {
 	case "hang":

@@ -6,11 +6,9 @@ import (
 	"flag"
 	"io"
 	"runtime/debug"
-)
 
-// appVersion is the version in mygo.json, which the packages carry. A test
-// keeps them equal.
-const appVersion = "0.1.2"
+	"github.com/jinhuang712/tokenbit/src/version"
+)
 
 const versionCommand = "version"
 
@@ -28,7 +26,7 @@ func runVersion(args []string, out *json.Encoder, stderr io.Writer) int {
 // versionDoc names the release and the commit that it was built from, since
 // builds of one release differ.
 func versionDoc() map[string]any {
-	doc := map[string]any{"schema_version": schemaVersion, "version": appVersion}
+	doc := map[string]any{"schema_version": schemaVersion, "version": version.Number}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return doc

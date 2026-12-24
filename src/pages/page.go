@@ -67,7 +67,27 @@ func panel(v *Screen, selectView func(Selection), mute func(string)) {
 	pnInit()
 	pnScroll.page = v.Select
 	pnMoves.turn(v.Select.moving())
-	ui.Themed(pnTheme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { pnShell(v, selectView, mute) })
+	pnStanding.next(ui.Themed(pnTheme())).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { pnShell(v, selectView, mute) })
+}
+
+// pnStanding is the page in the window.
+var pnStanding standing
+
+// standing is what new figures make anew every few seconds, under a pointer
+// that may rest.
+type standing struct{ now ui.Element }
+
+// next has the page that stands let go of the pointer. The tip that shows then
+// goes at once, and comes back on the next page. Otherwise MyGo closes it a turn
+// later, when it is the one of the next page already (egoist/mygo#4291).
+func (p *standing) next(page ui.Element) ui.Element {
+	if p.now.Valid() {
+		day := heatDay.Peek() // the pointer stays where it is
+		p.now.IgnoreInput(true)
+		heatDay.Set(day)
+	}
+	p.now = page
+	return page
 }
 
 // moving names the page for its motion. Another time or another cycle is the

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,40 @@ func TestClickLivesThroughNewFigures(t *testing.T) {
 	w.Release(at)
 	if len(w.went) != 1 || w.went[0].Page != "report" {
 		t.Fatal("the click was lost", w.went)
+	}
+}
+
+// Whoever reads a day keeps it as new figures come, with what they say: in the
+// tip of a chart, and at the title of the activity.
+func TestWhatIsReadLivesThroughNewFigures(t *testing.T) {
+	w := openWindow(t)
+	w.Advance(3 * time.Second) // the page has come in
+	year, _ := w.Find("近一年活跃度，67 天有用量")
+	h := heat{days: pnWholeWeeks(overviewDays())}
+	i, sc := len(h.days)-4, h.scale(year.W)
+	for name, at := range map[string]ui.Point{
+		"a chart":      {X: 1000, Y: 275},
+		"the activity": {X: year.X + pnAxisRoom + (float32(i/pnDaysInWeek-sc.skip)+.4)*sc.pitch, Y: year.Y + (float32(i%pnDaysInWeek)+.4)*sc.row},
+	} {
+		w.MoveTo(at)
+		w.Advance(time.Second)
+		if text := strings.Join(w.Texts(), " "); !strings.Contains(text, "12/19") || !strings.Contains(text, "没有记录") {
+			t.Fatalf("%s does not tell of the day: %s", name, text)
+		}
+		more := *w.gate.View.Peek()
+		more.Days = overviewDays()
+		more.Days[len(more.Days)-4].Total = 7e6
+		w.gate.Arrive(&more)
+		w.Advance(gateRest)
+		for frame := range 120 {
+			if text := strings.Join(w.Texts(), " "); !strings.Contains(text, "12/19") || !strings.Contains(text, "7.0M") {
+				t.Fatalf("%s lost the day %d frames after the new figures: %s", name, frame, text)
+			}
+			w.Frame()
+		}
+		w.MoveTo(ui.Point{X: 500, Y: 90})
+		w.arrive(Selection{}, 1)
+		w.Advance(gateRest + time.Second)
 	}
 }
 

@@ -2,6 +2,17 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.3 — 2026-12-24
+
+### Changed
+
+- **Tokenbit takes less memory**, about half as much once its window is closed. What the index no longer needs goes back to the system, and while no window is open Tokenbit keeps only a small part of the index at hand.
+
+### Fixed
+
+- **Tokenbit no longer stands still after an update that brings new prices.** Opening Settings at that time could stop every page for minutes. Now only the requests whose estimate changes are worked out again.
+- **A tip stays open while new figures come in.** Before, it closed after a few seconds under a resting pointer, and came back only when you moved it.
+
 ## 0.1.2 — 2026-12-23
 
 ### Changed

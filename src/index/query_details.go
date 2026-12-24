@@ -304,6 +304,7 @@ func scanDetailEvent(rows *sql.Rows) (Detail, error) {
 	if v.Client == "codex" && v.Basis == "response" {
 		v.Tokens, v.NoCache = tokens, !cacheComparable
 	}
+	v.Price = meter.Relabel(v.Price)
 	v.Account = account
 	v.Profile = profile
 	v.Creator = creator

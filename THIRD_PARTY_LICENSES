@@ -1484,7 +1484,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-modernc.org/memory v1.12.1, LICENSE
+modernc.org/memory v1.13.2, LICENSE
 ------------------------------------------------------------------------------
 
 Copyright (c) 2017 The Memory Authors. All rights reserved.
@@ -1516,7 +1516,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-modernc.org/memory v1.12.1, LICENSE-GO
+modernc.org/memory v1.13.2, LICENSE-GO
 ------------------------------------------------------------------------------
 
 Copyright (c) 2009 The Go Authors. All rights reserved.
@@ -1548,13 +1548,13 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-modernc.org/memory v1.12.1, LICENSE-LOGO
+modernc.org/memory v1.13.2, LICENSE-LOGO
 ------------------------------------------------------------------------------
 
 https://commons.wikimedia.org/wiki/File:Memory_infra_logo.png
 
 ------------------------------------------------------------------------------
-modernc.org/memory v1.12.1, LICENSE-MMAP-GO
+modernc.org/memory v1.13.2, LICENSE-MMAP-GO
 ------------------------------------------------------------------------------
 
 Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com>

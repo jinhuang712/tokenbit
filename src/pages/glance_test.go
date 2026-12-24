@@ -2,6 +2,7 @@ package pages
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,5 +110,38 @@ func TestGlanceSaysWhyItIsEmpty(t *testing.T) {
 			t.Error(texts)
 		}
 		tt.Close()
+	}
+}
+
+// The panel is made anew under a resting pointer too, and keeps its tip.
+func TestThePanelKeepsItsTip(t *testing.T) {
+	used := func(left float64) *Screen {
+		return &Screen{Now: overviewNow, Windows: []Allowance{{
+			Subscription: "chatgpt", Account: "a", Pool: "codex", Minutes: 300, Remaining: &left,
+			AsOf: overviewNow.Add(-time.Minute), Reset: overviewNow.Add(time.Hour), Origin: "a source",
+		}}}
+	}
+	view := ui.NewSignal(used(40))
+	tt := ui.NewTesterWith(func() {
+		ui.Dynamic(func() { Glance(view.Get(), "", func() {}) })
+	}, GlanceWidth, 200, ui.TesterOptions{Now: overviewNow})
+	defer tt.Close()
+	tt.Advance(time.Second)
+	at, ok := tt.Find("40")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
+	tt.Advance(time.Second)
+	tip := func() bool { return strings.Contains(strings.Join(tt.Texts(), " "), "a source · ") }
+	if !tip() {
+		t.Fatal("no tip", tt.Texts())
+	}
+	view.Set(used(39))
+	for frame := range 60 {
+		tt.Frame()
+		if !tip() {
+			t.Fatal("the tip went at frame", frame, tt.Texts())
+		}
 	}
 }

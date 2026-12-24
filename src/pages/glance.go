@@ -22,11 +22,13 @@ const (
 	glanceFresh = 24 * time.Hour // an account that was not read for longer is left out
 )
 
+var glancePage standing // the panel
+
 // Glance draws the panel. Without a screen it says that there is none yet.
 func Glance(v *Screen, trouble string, open func()) {
 	pnInit()
 	glanceMoves.turn("glance")
-	ui.Themed(pnTheme()).Style(s.Width(GlanceWidth)).Children(func() {
+	glancePage.next(ui.Themed(pnTheme())).Style(s.Width(GlanceWidth)).Children(func() {
 		ui.Column().Style(s.Width(GlanceWidth), s.Background(pnBase)).Children(func() {
 			switch {
 			case trouble != "":

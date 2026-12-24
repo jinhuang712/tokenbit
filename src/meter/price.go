@@ -38,7 +38,11 @@ func (v Price) covers(e Event) bool {
 
 // Frozen standard API equivalence, not an invoice. A dated local rate takes
 // precedence. Unrecognized names are never matched by substring.
-const Catalog = "standard-2026-12-23"
+const Catalog = CatalogPrefix + "2026-12-23"
+
+// CatalogPrefix begins the label of every rate of the catalog. Its date
+// follows, and what kind of rate it is.
+const CatalogPrefix = "standard-"
 
 type rates struct{ input, output, read, write, hour int64 }
 
@@ -122,6 +126,15 @@ func (p Preferences) Estimate(e Event) (*int64, string) {
 		return long.charge(e, Catalog+"-long")
 	}
 	return r.charge(e, Catalog)
+}
+
+// Relabel gives the label of a rate the date of the catalog of now. The index
+// keeps the label of an earlier catalog that came to the same estimate.
+func Relabel(ref string) string {
+	if !strings.HasPrefix(ref, CatalogPrefix) || len(ref) < len(Catalog) {
+		return ref
+	}
+	return Catalog + ref[len(Catalog):]
 }
 
 // localPrice is the local price for the longest input that the request

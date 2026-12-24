@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -29,6 +30,8 @@ type loop struct {
 	dir           string
 	writer        *index.Store
 	reader        *index.Store
+	rest          rest
+	seen          chan job // records what the configuration page has shown
 	navigate      <-chan pages.Selection
 	mute          <-chan string
 	visibility    <-chan bool
@@ -43,6 +46,7 @@ type loop struct {
 	login         loginItem
 	unsaved       string   // what the last change of a setting ran into
 	fresh         []string // what this visit of the configuration page has shown for the first time
+	met           []string // what any visit has shown for the first time
 	quotaFailed   bool
 	minimized     bool
 	sel           pages.Selection
@@ -92,6 +96,8 @@ func newLoop(writer, reader *index.Store, ch channels) *loop {
 	return &loop{
 		writer:        writer,
 		reader:        reader,
+		rest:          newRest(writer, reader),
+		seen:          make(chan job, 1),
 		navigate:      ch.navigate,
 		mute:          ch.mute,
 		visibility:    ch.visibility,
@@ -116,6 +122,9 @@ func (d *loop) startWorkers(ctx context.Context, roots []index.Root) func() {
 		defer close(d.result)
 		d.result <- d.writer.Observe(run, roots, localReady, nil, notify)
 	}()
+	var beside sync.WaitGroup
+	beside.Go(func() { d.rest.follow(run, localReady) })
+	beside.Go(func() { serve(run, d.writer, d.seen) })
 	go func() {
 		defer close(d.quotaDone)
 		_ = d.writer.ObserveQuota(run, roots, d.quotaActions, localReady, notify)
@@ -123,6 +132,7 @@ func (d *loop) startWorkers(ctx context.Context, roots []index.Root) func() {
 	return func() {
 		d.cooldownTimer.Stop()
 		stop()
+		beside.Wait()
 		<-d.quotaDone
 		for err := range d.result {
 			_ = err
@@ -167,10 +177,12 @@ func (d *loop) stepEvent(ctx context.Context) (bool, error) {
 	case minimized := <-d.visibility:
 		d.minimized = minimized
 		if minimized {
+			d.rest.tell(ctx, (*index.Store).Rest)
 			d.report = index.Report{}
 			debug.FreeOSMemory()
 			return false, nil
 		}
+		d.rest.tell(ctx, (*index.Store).Wake)
 		return true, nil
 	case sel := <-d.navigate:
 		d.sel = sel
@@ -217,9 +229,7 @@ func (d *loop) queryAndRender(ctx context.Context) error {
 		return err
 	}
 	if !d.minimized {
-		if err = d.meet(ctx); err != nil {
-			return err
-		}
+		d.meet()
 		d.emitScreen(q)
 	}
 	d.cooldownTimer.Stop()
@@ -273,15 +283,18 @@ func (d *loop) postWindowNotification(ctx context.Context, w meter.Window, now t
 }
 
 // meet keeps the marks of the new subscriptions for as long as the
-// configuration page is open, and counts them as seen from then on.
-func (d *loop) meet(ctx context.Context) error {
-	found := pages.Unmet(d.report)
+// configuration page is open, and counts them as seen from then on. The index
+// may learn of it much later, since it waits for the write that is under way.
+func (d *loop) meet() {
+	unmet := slices.DeleteFunc(pages.Unmet(d.report), func(one string) bool { return slices.Contains(d.met, one) })
 	if d.sel.Page != "config" {
-		d.fresh = found
-		return nil
+		d.fresh = unmet
+		return
 	}
-	d.fresh = slices.Compact(slices.Sorted(slices.Values(append(d.fresh, found...))))
-	return d.writer.MarkSeen(ctx, d.report.Found)
+	d.fresh = slices.Compact(slices.Sorted(slices.Values(append(d.fresh, unmet...))))
+	d.met = append(d.met, unmet...)
+	found := d.report.Found
+	sendLatest(d.seen, func(writer *index.Store, ctx context.Context) error { return writer.MarkSeen(ctx, found) })
 }
 
 func (d *loop) emitScreen(q index.Request) {

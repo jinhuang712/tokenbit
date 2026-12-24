@@ -1,6 +1,7 @@
 package index
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -46,5 +47,66 @@ func TestWriterRepriceAndPreparedBatchCommit(t *testing.T) {
 	after := read(t, db, Filter{Account: "personal", Subscription: "opencode-go"})
 	if after.Totals.Count != 2 || after.Totals.Attributed != 300 || after.Totals.Priced != 2 || after.Totals.Nano != 2*(80*1000+20*100+50*2000) {
 		t.Fatalf("unexpected repriced totals: %+v", after.Totals)
+	}
+}
+
+func TestANewCatalogWritesOnlyWhatItChanges(t *testing.T) {
+	db := database(t)
+	same, dearer := event("same", 100, 10), event("dearer", 100, 10)
+	save(t, db, change{key: "f", events: []meter.Event{same, dearer}})
+	place := func(id string) (row int, price string) {
+		t.Helper()
+		if err := db.db.QueryRowContext(t.Context(), "SELECT rowid,price FROM ledger WHERE id=?", id).Scan(&row, &price); err != nil {
+			t.Fatal(err)
+		}
+		return row, price
+	}
+	// As an earlier catalog left them, in which one of the two cost another amount.
+	const old = meter.CatalogPrefix + "2026-01-01"
+	if _, err := db.db.ExecContext(t.Context(), `UPDATE facts SET price=?1; UPDATE ledger SET price=?1;
+ UPDATE facts SET nano=nano-1 WHERE id='dearer'; UPDATE ledger SET nano=nano-1 WHERE id='dearer';
+ DELETE FROM changed; UPDATE metadata SET value=?1 WHERE key='catalog'`, old); err != nil {
+		t.Fatal(err)
+	}
+	stays, _ := place("same")
+	moves, _ := place("dearer")
+	if err := db.commit(t.Context(), nil, Status{}, meter.Preferences{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if row, price := place("same"); row != stays || price != old {
+		t.Error("the same estimate was written again", row, price)
+	}
+	if row, price := place("dearer"); row == moves || price != meter.Catalog {
+		t.Error("the new estimate was not written", row, price)
+	}
+	if r := read(t, db, Filter{Group: "price"}); len(r.Groups) != 1 || r.Groups[0].Key != meter.Catalog {
+		t.Error("one catalog has one label", r.Groups)
+	}
+	for _, e := range read(t, db, Filter{Session: "s"}).Events {
+		if e.Price != meter.Catalog {
+			t.Error("a request names the catalog of now", e.Price)
+		}
+	}
+}
+
+func TestTheLedgerIsReckonedInParts(t *testing.T) {
+	db := database(t)
+	const requests = 2*ledgerPartSize + 7
+	var first, second []meter.Event
+	for i := range requests {
+		e := event(fmt.Sprintf("r%05d", i), 100, 10)
+		if first = append(first, e); i%3 == 0 {
+			e.Input, e.Total = 50, 50 // a copy with a poorer measurement
+			e.NoCache, e.Cached = true, 0
+			second = append(second, e)
+		}
+	}
+	save(t, db, change{key: "a", events: first}, change{key: "b", events: second})
+	if all := read(t, db, Filter{}).Totals; all.Count != requests || all.Total != 100*requests {
+		t.Fatalf("%d requests with %d tokens", all.Count, all.Total)
+	}
+	var left int
+	if err := db.db.QueryRowContext(t.Context(), "SELECT count(*) FROM changed").Scan(&left); err != nil || left != 0 {
+		t.Fatal("some requests still wait", left, err)
 	}
 }

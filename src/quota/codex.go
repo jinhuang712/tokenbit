@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jinhuang712/tokenbit/src/meter"
+	"github.com/jinhuang712/tokenbit/src/version"
 )
 
 const (
@@ -249,7 +250,7 @@ func (rpc *codexRPC) readQuota(s Source, home string) Result {
 		Home string `json:"codexHome"`
 	}
 	if code := rpc.call("initialize", map[string]any{
-		"clientInfo":   map[string]string{"name": "tokenbit", "version": "0.0.8"},
+		"clientInfo":   map[string]string{"name": "tokenbit", "version": version.Number},
 		"capabilities": map[string]bool{"experimentalApi": true},
 	}, &init); code != "" {
 		return Result{Code: code}

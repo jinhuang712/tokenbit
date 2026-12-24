@@ -118,3 +118,17 @@ func TestCatalogPricesLongRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestRelabel(t *testing.T) {
+	for ref, want := range map[string]string{
+		CatalogPrefix + "2026-01-01":      Catalog,
+		CatalogPrefix + "2026-01-01-long": Catalog + "-long",
+		Catalog:                           Catalog,
+		"custom:2026-01-01T00:00:00Z":     "custom:2026-01-01T00:00:00Z",
+		"unpriced_model":                  "unpriced_model",
+	} {
+		if got := Relabel(ref); got != want {
+			t.Errorf("%s became %s", ref, got)
+		}
+	}
+}

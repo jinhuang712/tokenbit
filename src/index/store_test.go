@@ -386,3 +386,32 @@ func TestCycleBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestAStoreAtRestKeepsLittle(t *testing.T) {
+	writer := database(t)
+	reader, err := Open(writer.dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	for _, step := range []struct {
+		name        string
+		turn        func(*Store, context.Context) error
+		cache, idle int
+	}{{"awake", (*Store).Wake, sqliteWriteCache, 1}, {"at rest", (*Store).Rest, sqliteRestCache, 0}, {"awake again", (*Store).Wake, sqliteWriteCache, 1}} {
+		if err := errors.Join(step.turn(writer, t.Context()), step.turn(reader, t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		save(t, writer, change{key: "a", events: []meter.Event{event("a", 10, 5)}})
+		if r := read(t, reader, Filter{}); r.Totals.Total == 0 {
+			t.Fatal("a store at rest still reads what was written")
+		}
+		var cache int
+		if err := writer.db.QueryRowContext(t.Context(), "PRAGMA cache_size").Scan(&cache); err != nil {
+			t.Fatal(err)
+		}
+		if idle := reader.db.Stats().Idle; -cache != step.cache || idle != step.idle {
+			t.Errorf("%s: the writer keeps %d KiB and the reader %d connections", step.name, -cache, idle)
+		}
+	}
+}

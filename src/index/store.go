@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -102,6 +103,11 @@ func verifyReadableStore(path string) error {
 const (
 	sqliteReadMaxConns  = 4
 	sqliteReadIdleConns = 2
+
+	// What a connection keeps of the index in memory, in KiB.
+	sqliteReadCache  = 16 << 10
+	sqliteWriteCache = 32 << 10 // with less, the first reading is slower
+	sqliteRestCache  = 4 << 10
 )
 
 func openSQLiteStore(path, mode string) (*sql.DB, error) {
@@ -109,11 +115,11 @@ func openSQLiteStore(path, mode string) (*sql.DB, error) {
 	if runtime.GOOS == "windows" {
 		path = "/" + path
 	}
-	rawQuery := "mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=cache_size(-16384)&_pragma=temp_store(MEMORY)"
+	rawQuery := fmt.Sprintf("mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=cache_size(-%d)&_pragma=temp_store(MEMORY)", sqliteReadCache)
 	if mode == "rwc" {
 		// In memory too, since SQLite otherwise keeps what a statement could
 		// undo in a file, and writes to it for almost every request.
-		rawQuery = "mode=rwc&_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=cache_size(-32768)&_pragma=temp_store(MEMORY)"
+		rawQuery = fmt.Sprintf("mode=rwc&_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=cache_size(-%d)&_pragma=temp_store(MEMORY)", sqliteWriteCache)
 	}
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: rawQuery}
 	db, err := sql.Open("sqlite", uri.String())
@@ -127,6 +133,26 @@ func openSQLiteStore(path, mode string) (*sql.DB, error) {
 		db.SetMaxOpenConns(1)
 	}
 	return db, nil
+}
+
+// Rest has the store keep little of the index in memory while nobody looks at
+// the figures, until Wake. A writer waits for what it is writing.
+func (s *Store) Rest(ctx context.Context) error { return s.keep(ctx, 0, sqliteRestCache) }
+
+// Wake gives the store back what Rest took from it.
+func (s *Store) Wake(ctx context.Context) error {
+	return s.keep(ctx, sqliteReadIdleConns, sqliteWriteCache)
+}
+
+// keep sets how many connections a reader keeps, each with its cache, or how
+// large the cache of a writer is, in KiB.
+func (s *Store) keep(ctx context.Context, readers, cache int) error {
+	if s.lock == nil {
+		s.db.SetMaxIdleConns(readers)
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size=-%d", cache))
+	return err
 }
 
 func (s *Store) initWriter(dir string) error {
@@ -295,26 +321,54 @@ type change struct {
 	windows  []meter.Sample
 }
 
-// projectLedger de-duplicates charges before resolving conflicting evidence.
-// Measurement selection and account choice are deliberately independent.
-func projectLedger(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) error {
-	_, err := tx.ExecContext(ctx, `
- INSERT OR IGNORE INTO changed SELECT id FROM facts WHERE client='opencode' AND mirror!='';
- DELETE FROM ledger WHERE id IN changed;
- INSERT INTO ledger SELECT file,id,session,stamp,client,provider,connection,account,project,model,version,
+// ledgerPart is a range of the changed requests, by ID.
+type ledgerPart struct{ after, until string }
+
+// ledgerPartSize bounds what one statement writes. SQLite keeps in memory what
+// it could undo of it, which was 190 MB for a whole ledger.
+const ledgerPartSize = 1000
+
+var projectPartSQL = [...]string{
+	"DELETE FROM ledger WHERE id IN (SELECT id FROM changed WHERE id>? AND id<=?)",
+	`INSERT INTO ledger SELECT file,id,session,stamp,client,provider,connection,account,project,model,version,
  input,cached,written,output,reasoning,total,comparable,measured,subscription,kind,binding,nano,price,profile,creator,request_account,account_basis
- FROM winners f WHERE f.id IN changed AND (f.mirror='' OR NOT EXISTS(
+ FROM winners f WHERE f.id IN (SELECT id FROM changed WHERE id>? AND id<=?) AND (f.mirror='' OR NOT EXISTS(
  SELECT 1 FROM links x JOIN links y ON x.uuid=y.uuid JOIN facts c ON c.file=y.file AND c.id=y.id
- WHERE x.file=f.file AND x.id=f.id AND c.client='claude' AND c.session=f.mirror AND c.measured));
-`)
+ WHERE x.file=f.file AND x.id=f.id AND c.client='claude' AND c.session=f.mirror AND c.measured))`,
+}
+
+// projectLedger de-duplicates charges before resolving conflicting evidence.
+// Measurement selection and account choice are deliberately independent. Each
+// request stands by itself, so the ledger can be reckoned in parts.
+func projectLedger(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) error {
+	_, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO changed SELECT id FROM facts WHERE client='opencode' AND mirror!=''")
 	if err != nil {
 		return err
 	}
-	if err = resolveCopies(ctx, tx, prefs); err != nil {
-		return err
+	var part ledgerPart
+	for {
+		err = tx.QueryRowContext(ctx, "SELECT coalesce(max(id),'') FROM (SELECT id FROM changed WHERE id>? ORDER BY id LIMIT ?)", part.after, ledgerPartSize).Scan(&part.until)
+		if err != nil {
+			return err
+		}
+		if part.until == "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM changed")
+			return err
+		}
+		if err = projectPart(ctx, tx, prefs, part); err != nil {
+			return err
+		}
+		part.after = part.until
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM changed")
-	return err
+}
+
+func projectPart(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) error {
+	for _, statement := range projectPartSQL {
+		if _, err := tx.ExecContext(ctx, statement, part.after, part.until); err != nil {
+			return err
+		}
+	}
+	return resolveCopies(ctx, tx, prefs, part)
 }
 
 type commitParams struct {

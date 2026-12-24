@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jinhuang712/tokenbit/src/index"
+	"github.com/jinhuang712/tokenbit/src/version"
 )
 
 func TestCommandHelpFlagParity(t *testing.T) {
@@ -241,11 +242,11 @@ func TestCLIVersionMatchesThePackages(t *testing.T) {
 	var build struct {
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(data, &build); err != nil || build.Version != appVersion {
-		t.Fatalf("mygo.json holds version %q instead of %q: %v", build.Version, appVersion, err)
+	if err := json.Unmarshal(data, &build); err != nil || build.Version != version.Number {
+		t.Fatalf("mygo.json holds version %q instead of %q: %v", build.Version, version.Number, err)
 	}
 	for _, args := range [][]string{{"version"}, {"--version"}, {"version", "--json"}} {
-		if doc := runHelpCase(t, args); doc["version"] != appVersion {
+		if doc := runHelpCase(t, args); doc["version"] != version.Number {
 			t.Fatal(args, doc)
 		}
 	}
