@@ -17,7 +17,7 @@
 
 </div>
 
-Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own.
+Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own. Your coding agent can read the same figures, so you can also [just ask it](#ask-your-agent).
 
 Tokenbit is written in **pure Go** with [MyGo](https://github.com/egoist/mygo): native controls in one program, without cgo and without a web view.
 
@@ -44,21 +44,25 @@ On a Mac, the same quotas are one click away in the menu bar.
 
 The pictures show sample data of a developer who does not exist. The interface speaks English and Chinese, and follows the language of your system.
 
+## Light, and up to date
+
+| | |
+|---|---|
+| Memory | about 90 MB on a Mac once the window is closed, about 170 MB on Windows with the window open |
+| Processor | about 0.2% of one core while your tools rest |
+| Tokens and value | seconds after the tool writes its log |
+| Quota | about every four minutes with its check on, and every minute when less than 10% is left or the reset is near |
+| Quota of Claude | within half a minute after Claude Code tells it, which it does only while you use it |
+
+Measured with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
+
 ## Install
 
 ### macOS 13 or later
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
-```
+Download the disk image from the [latest release](https://github.com/jinhuang712/tokenbit/releases/latest), open it, and drag Tokenbit into Applications. Apple has notarized it, so it opens like any other app.
 
-This puts Tokenbit in `/Applications`, and a command for your agent in `~/.local/bin`. Run it again to update.
-
-You can also take the disk image from the [releases](https://github.com/jinhuang712/tokenbit/releases). Tokenbit is not notarized by Apple, so macOS blocks a copy that a browser downloaded. After you move it to `/Applications`, run this once:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Tokenbit.app
-```
+To update, quit Tokenbit and do the same with the new disk image.
 
 ### Windows x64, preview
 
@@ -86,7 +90,7 @@ Your prompts and the answers stay out of its index, which holds counts, times, m
 
 The window and the menu bar are for you. The `tokenbit` command is for your agent, be it Claude Code, Codex or another one that can run commands. Say this to it once:
 
-> Run `tokenbit help`, and use it when I ask about my AI usage or quotas.
+> Read https://github.com/jinhuang712/tokenbit/blob/main/CLI.md, and use Tokenbit when I ask about my AI usage or quotas.
 
 Then talk to it in your own words:
 

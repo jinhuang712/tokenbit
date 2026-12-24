@@ -1,0 +1,66 @@
+name: Publish
+
+# Publishes the draft of a release (release.yml) once it holds the notarized app for Mac.
+# tools/sign/release.sh starts it on the tag. It first tries the disk image as a browser leaves it,
+# and at last installs the release with get.sh on a clean Mac.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # a draft shows only to those who may change it
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  try:
+    if: github.ref_type == 'tag'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: 0
+      GOFLAGS: -tags=mygo_nowebview
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Take it from the draft
+        run: |
+          gh release download "$GITHUB_REF_NAME" -D release
+          cd release && shasum -a 256 -c SHA256SUMS
+      - name: Apple knows it
+        run: |
+          xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" release/*.dmg
+          tools/sign/check.sh release/*.dmg
+      - name: Start it
+        run: tools/smoke/macos.sh release/*.dmg "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-macos
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+
+  publish:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  install:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Install it as an agent does
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/get.sh" | bash
+          [[ "$("$HOME/.local/bin/tokenbit" version | jq -r .version)" == "${GITHUB_REF_NAME#v}" ]]

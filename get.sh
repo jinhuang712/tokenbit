@@ -61,8 +61,6 @@ install_app() { # <disk image> <folder>
   ditto "$mounted/Tokenbit.app" "$staging"
   hdiutil detach -quiet "$mounted"
   mounted=""
-  # Tokenbit isn't notarized, so macOS won't open it with a download mark on it.
-  /usr/bin/xattr -dr com.apple.quarantine "$staging"
   if [[ -e "$target" ]]; then mv "$target" "$old"; fi
   mv "$staging" "$target"
   rm -rf "$old"

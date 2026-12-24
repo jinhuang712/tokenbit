@@ -75,7 +75,7 @@ The logs often do not say which account pays for a request. Tokenbit does not gu
 
 Your agent uses the `tokenbit` command, which reads what the app saved last. It never goes online by itself, but your agent sends the answers to its model, as it does with everything it reads. The app has to run once before the first answer.
 
-Say this to your agent once: "Run `tokenbit help`, and use it when I ask about my AI usage or quotas." If it cannot find the command, or needs more detail, point it to [CLI.md](CLI.md).
+Say this to your agent once: "Read https://github.com/jinhuang712/tokenbit/blob/main/CLI.md, and use Tokenbit when I ask about my AI usage or quotas." That page tells it where the command is and how to use it.
 
 ## Files
 

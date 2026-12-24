@@ -228,11 +228,11 @@ func quotaWay(source quota.Source) string {
 func quotaWayTip(source quota.Source) string {
 	switch source.Client {
 	case "codex":
-		return Say("请 Codex 只读地查询额度，先核对账号\n几分钟一次，只在桌面应用打开时", "Asks Codex for the quota, read-only, once the account matches\nEvery few minutes, only while the app is open")
+		return Say("请 Codex 只读地查询额度，先核对账号\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Asks Codex for the quota, read-only, once the account matches\nAbout every four minutes, every minute when little is left, while the app is open")
 	case "claude":
 		return Say("Claude Code 只把额度告诉它的状态栏，读取时不联网\n告诉 Agent：“把我的状态栏接到 Tokenbit”", "Claude Code tells its quota only to its status line; reading it needs no network\nTell your agent: \"Connect my status line to Tokenbit\"")
 	case "antigravity-cli":
-		return Say("请 Antigravity CLI 查询额度，无法核对账号，它可能会续期登录\n几分钟一次，只在桌面应用打开时", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nEvery few minutes, only while the app is open")
+		return Say("请 Antigravity CLI 查询额度，无法核对账号，它可能会续期登录\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nAbout every four minutes, every minute when little is left, while the app is open")
 	}
-	return Say("用这个密钥只查询用量，密钥不会被保存\n几分钟一次，只在桌面应用打开时", "Uses the key only to ask for the usage, and never stores it\nEvery few minutes, only while the app is open")
+	return Say("用这个密钥只查询用量，密钥不会被保存\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Uses the key only to ask for the usage, and never stores it\nAbout every four minutes, every minute when little is left, while the app is open")
 }

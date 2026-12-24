@@ -2,6 +2,14 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.4 — 2026-12-25
+
+### Changed
+
+- **Tokenbit for Mac is notarized by Apple.** Download the disk image, drag Tokenbit into Applications and open it. It needs no command in the terminal any more.
+- **Your agent has one page to read.** [CLI.md](CLI.md) now tells it where the command is and how to link it, so it also works after an installation by hand.
+- **The settings say how often a quota is asked for**: about every four minutes, and every minute when little is left. The README tells what Tokenbit takes of your computer.
+
 ## 0.1.3 — 2026-12-24
 
 ### Changed

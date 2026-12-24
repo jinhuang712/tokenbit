@@ -17,7 +17,7 @@
 
 </div>
 
-Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 都会在本机记下自己的用量。Tokenbit 读这些日志，放进一个窗口：额度还剩多少，用了多少 Token，按 API 价格值多少钱，每个模型输出有多快。它不改动这些工具，也不需要注册账号。
+Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 都会在本机记下自己的用量。Tokenbit 读这些日志，放进一个窗口：额度还剩多少，用了多少 Token，按 API 价格值多少钱，每个模型输出有多快。它不改动这些工具，也不需要注册账号。你的 Agent 能读到同样的数字，所以也可以[直接问它](#直接问你的-agent)。
 
 Tokenbit 用**纯 Go** 和 [MyGo](https://github.com/egoist/mygo) 写成：原生控件，单个程序，不用 cgo，也没有网页视图。
 
@@ -44,21 +44,25 @@ Tokenbit 用**纯 Go** 和 [MyGo](https://github.com/egoist/mygo) 写成：原�
 
 图中是一位虚构开发者的示例数据。界面有英文和中文，跟随系统语言。
 
+## 占用小，更新快
+
+| | |
+|---|---|
+| 内存 | Mac 上关掉窗口后约 90 MB，Windows 上开着窗口约 170 MB |
+| 处理器 | 各工具都空闲时，约占一个核心的 0.2% |
+| Token 和价值 | 工具写下日志后几秒内更新 |
+| 额度 | 打开查询后约每四分钟更新一次，剩余不到 10% 或快要重置时每分钟一次 |
+| Claude 的额度 | Claude Code 报出后半分钟内更新，它只在你使用时才报 |
+
+用虚构数据测得。第一次启动要读完全部日志，处理器会忙一阵，内存会多占一些，直到退出 Tokenbit。
+
 ## 安装
 
 ### macOS 13 或更新版本
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
-```
+从[最新版本](https://github.com/jinhuang712/tokenbit/releases/latest)下载磁盘映像，打开后把 Tokenbit 拖进「应用程序」。它经过 Apple 公证，和其他应用一样直接打开。
 
-它把 Tokenbit 放进 `/Applications`，把给 Agent 用的命令放进 `~/.local/bin`。再运行一次就是更新。
-
-也可以从 [Releases](https://github.com/jinhuang712/tokenbit/releases) 下载磁盘映像。Tokenbit 没有经过 Apple 公证，macOS 会拦下浏览器下载的版本。拖进 `/Applications` 以后运行一次：
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Tokenbit.app
-```
+更新时先退出 Tokenbit，再用新的磁盘映像做一遍。
 
 ### Windows x64 试用版
 
@@ -86,7 +90,7 @@ Tokenbit 只知道这台电脑上发生的事。在其他电脑或网页里的�
 
 窗口和菜单栏给你看，`tokenbit` 命令给你的 Agent 用。Claude Code、Codex 或其他能运行命令的 Agent 都可以。第一次先告诉它：
 
-> 运行 `tokenbit help`，以后我问 AI 用量和额度就用它。
+> 读一下 https://github.com/jinhuang712/tokenbit/blob/main/CLI.md ，以后我问 AI 用量和额度就用 Tokenbit。
 
 然后用你自己的话说：
 

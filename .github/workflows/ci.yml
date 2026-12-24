@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck get.sh tools/smoke/macos.sh
+      - run: shellcheck get.sh tools/smoke/macos.sh tools/sign/*.sh
       - name: The licences are those of the packages
         run: test -s THIRD_PARTY_LICENSES && test -s LICENSE
 

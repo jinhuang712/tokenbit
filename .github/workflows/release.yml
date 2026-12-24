@@ -1,8 +1,10 @@
 name: Release
 
-# A release is a tag vX.Y.Z on a commit of main. It builds and starts the packages (package.yml),
-# publishes them with the section of that version in CHANGELOG.md, and then installs the release
-# with get.sh on a clean Mac. Started by hand it does everything but the publishing.
+# A release is a tag vX.Y.Z on a commit of main. This builds and starts the packages (package.yml),
+# and keeps the installer for Windows in a draft of the release, with the section of that version
+# in CHANGELOG.md. The app for Mac comes from tools/sign/release.sh, since only the owner's Mac can
+# have Apple notarize it. publish.yml then tries that one and publishes the release. Started by
+# hand this does everything but the draft.
 
 on:
   push:
@@ -51,7 +53,7 @@ jobs:
     needs: check
     uses: ./.github/workflows/package.yml
 
-  publish:
+  draft:
     needs: [check, package]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -63,24 +65,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: '{package-*,notes}'
+          pattern: '{package-windows,notes}'
           merge-multiple: true
-      - name: Publish
-        run: |
-          sha256sum tokenbit-* > SHA256SUMS
-          cat SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Tokenbit $VERSION" --notes-file notes.md tokenbit-* SHA256SUMS
-
-  install:
-    needs: [check, publish]
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - name: Install it as the README says
-        env:
-          VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/get.sh" | bash
-          [[ "$("$HOME/.local/bin/tokenbit" version | jq -r .version)" == "$VERSION" ]]
-          spctl --status || true
-          xattr /Applications/Tokenbit.app
+      - name: Keep the draft
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Tokenbit $VERSION" --notes-file notes.md tokenbit-setup-*.exe

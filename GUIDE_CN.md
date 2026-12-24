@@ -75,7 +75,7 @@ OpenCode 公布了套餐的美元上限。告诉 Agent 你用的是哪个套餐�
 
 Agent 用 `tokenbit` 命令查询桌面应用上次保存的内容。命令本身从不联网，但 Agent 会把查到的结果发给它的模型，和它读到的其他内容一样。桌面应用先运行过一次才有结果。
 
-第一次先告诉 Agent：“运行 `tokenbit help`，以后我问 AI 用量和额度就用它。”如果它找不到命令，或者需要更多细节，让它读 [CLI.md](CLI.md)（英文）。
+第一次先告诉 Agent：“读一下 https://github.com/jinhuang712/tokenbit/blob/main/CLI.md ，以后我问 AI 用量和额度就用 Tokenbit。”那一页（英文）写着命令在哪里、怎样用。
 
 ## 文件
 

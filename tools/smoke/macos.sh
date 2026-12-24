@@ -59,6 +59,13 @@ screencapture -x "$pictures/closed.png"
 footprint -p "$pid" | grep -i "footprint" | head -3 | tee "$pictures/memory.txt"
 ps -o rss= -p "$pid" | awk '{ printf "resident: %.0f MiB\n", $1 / 1024 }' | tee -a "$pictures/memory.txt"
 
+# The processor time of a minute in which no tool writes. The README tells about it.
+spent() { ps -o time= -p "$pid" | awk -F: '{ print $(NF-1) * 60 + $NF }'; }
+before="$(spent)"
+sleep 60
+awk -v before="$before" -v after="$(spent)" \
+  'BEGIN { printf "idle: %.2f%% of one core\n", (after - before) / 60 * 100 }' | tee -a "$pictures/memory.txt"
+
 kill -TERM "$pid"
 for _ in $(seq 10); do
   if ! kill -0 "$pid" 2>/dev/null; then pid=""; break; fi

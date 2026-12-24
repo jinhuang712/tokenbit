@@ -6,9 +6,22 @@ This page is for coding agents. People use the window and the menu bar, and ask 
 
 | Where it is | |
 |---|---|
-| macOS, after the install script | `~/.local/bin/tokenbit` |
-| macOS, inside the app | `Tokenbit.app/Contents/MacOS/Tokenbit` |
+| macOS | `/Applications/Tokenbit.app/Contents/MacOS/Tokenbit` |
+| macOS, once it is linked | `~/.local/bin/tokenbit` |
 | Windows | `tokenbit.com`, in the folder of the app |
+
+On a Mac, link it once, so that `tokenbit` is enough from then on:
+
+```sh
+mkdir -p ~/.local/bin
+ln -sf /Applications/Tokenbit.app/Contents/MacOS/Tokenbit ~/.local/bin/tokenbit
+```
+
+When the owner asks you to install or update Tokenbit on a Mac, this script takes the newest release, checks it, puts the app into `/Applications` and links the command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jinhuang712/tokenbit/main/get.sh | bash
+```
 
 ## Answer a question
 

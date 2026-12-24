@@ -8,7 +8,7 @@ export GOFLAGS = -tags=mygo_nowebview
 test:
 	go test ./...
 
-macos: # Tokenbit.app and its disk image, for Apple silicon and Intel
+macos: # Tokenbit.app and its disk image, for Apple silicon and Intel; with APPLE_TEAM, notarized by Apple
 	go tool mygo build -platform darwin/universal -o $(OUT)
 
 windows: # Tokenbit.exe, and its installer where NSIS is installed
