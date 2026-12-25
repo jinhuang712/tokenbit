@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tokenbit: see what your AI plans have left</title>
-<meta name="description" content="A quiet desktop app that reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
+<title>Tokenbit: a light AI usage monitor in pure Go</title>
+<meta name="description" content="A light desktop app in pure Go, with MyGo for the interface. It reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
 <meta name="theme-color" content="#e9ecf0">
 <link rel="canonical" href="https://project.huangjin.online/tokenbit/">
 <link rel="alternate" hreflang="en" href="https://project.huangjin.online/tokenbit/">
@@ -13,8 +13,8 @@
 <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tokenbit: see what your AI plans have left">
-<meta property="og:description" content="A quiet desktop app that reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
+<meta property="og:title" content="Tokenbit: a light AI usage monitor in pure Go">
+<meta property="og:description" content="A light desktop app in pure Go, with MyGo for the interface. It reads the logs of Claude Code, Codex, Antigravity and OpenCode, and shows quotas, tokens, value and speed.">
 <meta property="og:url" content="https://project.huangjin.online/tokenbit/">
 <meta property="og:image" content="https://project.huangjin.online/tokenbit/card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -33,11 +33,11 @@
   <main id="main">
     <div class="hero">
       <div>
-        <h1>See what your AI plans have left</h1>
-        <p>What is left of each quota, when it resets, and what you used. In the menu bar, and in one quiet window.</p>
+        <h1>A light AI usage monitor in pure Go</h1>
+        <p><a href="https://github.com/egoist/mygo">MyGo</a> draws the interface itself, with no browser inside. Tokenbit sits in your menu bar and shows what is left of each plan, and what you used.</p>
         <div class="actions">
-          <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.4/tokenbit-0.1.4.dmg">Download for Mac</a>
-          <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.4/tokenbit-setup-0.1.4-amd64.exe">Windows preview</a>
+          <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.4/tokenbit-0.1.4.dmg">Download for Mac<small>14 MB</small></a>
+          <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.4/tokenbit-setup-0.1.4-amd64.exe">Windows preview<small>8 MB</small></a>
         </div>
         <ul class="reads" aria-label="Reads the logs of"><li><img src="logos/openai.svg" alt="Codex" title="Codex"></li><li><img src="logos/claude.svg" alt="Claude Code" title="Claude Code"></li><li><img src="logos/antigravity.svg" alt="Antigravity" title="Antigravity"></li><li><img src="logos/opencode.svg" alt="OpenCode" title="OpenCode"></li><li><img src="logos/gemini.svg" alt="Gemini CLI" title="Gemini CLI"></li></ul>
       </div>
@@ -49,6 +49,21 @@
         <picture><source media="(prefers-reduced-motion: reduce)" srcset="pictures/menu-bar-en.png"><img class="panel" src="pictures/menu-bar-en.gif" width="672" height="916" alt="The panel of the menu bar: what is left of the quotas of ChatGPT, Claude, Google AI Ultra and OpenCode Go, and the tokens of today"></picture>
       </div>
     </div>
+
+    <section class="light">
+      <h2>Light, and up to date</h2>
+      <p class="lead">Measured on a Mac, with sample data.</p>
+      <div class="shares">
+        <figure><img src="drawings/memory.svg" width="268" height="166" alt=""><figcaption><b>Under 100 MB</b>of memory, window closed<small>One square is 100 MB of 16 GB</small></figcaption></figure>
+        <figure><img src="drawings/core.svg" width="166" height="166" alt=""><figcaption><b>Under 1%</b>of one core while your tools rest<small>One square is 1% of the core</small></figcaption></figure>
+      </div>
+      <h3 class="once">How soon a change shows</h3>
+      <ol class="track fresh">
+        <li><img class="glyph" src="glyphs/log.svg" alt=""><b>Seconds</b>tokens and value</li>
+        <li><img class="glyph" src="glyphs/hourglass.svg" alt=""><b>1 minute</b>a quota that runs low</li>
+        <li><img class="glyph" src="glyphs/clock.svg" alt=""><b>4 minutes</b>every other quota</li>
+      </ol>
+    </section>
 
     <fieldset class="pages">
       <legend class="skip">Pages of Tokenbit</legend>
@@ -120,18 +135,6 @@
         <img src="drawings/out.svg" width="100" height="300" alt="">
         <ul><li><img class="glyph" src="glyphs/menu-bar.svg" alt="">Menu bar</li><li><img class="glyph" src="glyphs/window.svg" alt="">Window</li><li><img class="glyph" src="glyphs/agent.svg" alt="">Your agent</li></ul>
       </div>
-    </section>
-
-    <section>
-      <h2>Light, and up to date</h2>
-      <p class="lead">How soon a change shows.</p>
-      <ol class="track fresh">
-        <li><img class="glyph" src="glyphs/log.svg" alt=""><b>Seconds</b>tokens and value</li>
-        <li><img class="glyph" src="glyphs/hourglass.svg" alt=""><b>1 minute</b>a quota that runs low</li>
-        <li><img class="glyph" src="glyphs/clock.svg" alt=""><b>4 minutes</b>every other quota</li>
-      </ol>
-      <h3 class="once">Written in pure Go, with <a href="https://github.com/egoist/mygo">MyGo</a> for the interface</h3>
-      <ul class="hints"><li><img class="glyph" src="glyphs/window.svg" alt=""><span>No browser inside</span></li><li><img class="glyph" src="glyphs/memory.svg" alt=""><span>Under 100 MB on a Mac, window closed</span></li><li><img class="glyph" src="glyphs/gauge.svg" alt=""><span>Under 1% of one core while your tools rest</span></li></ul>
     </section>
 
     <section class="two">

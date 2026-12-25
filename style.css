@@ -45,6 +45,7 @@ h3 { font-size: 1.05rem; line-height: 1.4; }
 .button:hover { background: #d0d7e0; }
 .button.main { background: var(--ink); color: var(--page); }
 .button.main:hover { background: #323d4f; }
+.button small { margin-left: 10px; font-size: .86em; font-weight: 400; opacity: .72; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 .reads { display: flex; gap: 22px; margin-top: 34px; }
 .reads img { width: 22px; height: 22px; }
@@ -59,7 +60,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .panel { width: 336px; border-radius: 8px; box-shadow: var(--shadow); }
 
 /* One window, six pages of it. */
-.pages { border: 0; padding: 0; min-width: 0; }
+.pages { margin-top: 120px; border: 0; padding: 0; min-width: 0; }
 .pages input { position: absolute; opacity: 0; pointer-events: none; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
 .tabs label { display: flex; align-items: center; gap: 9px; padding: 7px 14px; border-radius: var(--radius); color: var(--text); font-size: 1rem; cursor: pointer; }
@@ -75,6 +76,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 #cycles:focus-visible ~ .tabs [for=cycles], #report:focus-visible ~ .tabs [for=report], #plan:focus-visible ~ .tabs [for=plan] { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 section { padding-top: 120px; }
+.light { padding-top: 32px; }
+/* What Tokenbit takes, as one square of the whole. */
+.shares { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 72px; }
+.shares figure { display: flex; align-items: flex-end; gap: 28px; margin: 0; }
+.shares img { flex: none; }
+.shares figcaption { line-height: 1.5; }
+.shares b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 1.7rem; font-weight: 560; line-height: 1.2; letter-spacing: -.02em; }
+.shares small { display: block; margin-top: 10px; color: var(--quiet); font-size: .88em; }
 .lead { max-width: 40em; margin-top: 12px; }
 section > .lead + * { margin-top: 30px; }
 
@@ -98,10 +107,9 @@ section > .lead + * { margin-top: 30px; }
 .track li:first-child::before { left: 18px; background: var(--amber); transform-origin: left; transition: transform 1.7s .3s; }
 .track .glyph, .track i { position: absolute; top: 0; left: 0; }
 .track i { top: 5px; width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
-.fresh { grid-template-columns: 20fr 45fr auto; margin-top: 34px; }
+.fresh { grid-template-columns: 20fr 45fr auto; margin-top: 18px; }
 .fresh li:not(:last-child)::before { left: 28px; background: #c3ccd8; transition: none; }
 .fresh li { align-content: start; }
-.once + .hints { margin-top: 0; }
 .warn:has(.full) .track li:first-child::before { transform: scaleX(0); transition: none; }
 
 /* Five tools run into Tokenbit, and it answers in three places. */
@@ -200,6 +208,9 @@ footer { display: grid; gap: 8px; margin-top: 120px; padding: 32px 0 56px; color
   .menu { justify-self: center; max-width: 100%; }
   .two { grid-template-columns: 1fr; gap: 56px; }
   section { padding-top: 84px; }
+  .light { padding-top: 0; }
+  .pages { margin-top: 84px; }
+  .shares { grid-template-columns: 1fr; }
   .shot { overflow-x: auto; }
   .shot img { width: 860px; max-width: none; }
   .asks { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -213,6 +224,7 @@ footer { display: grid; gap: 8px; margin-top: 120px; padding: 32px 0 56px; color
 @media (max-width: 560px) {
   .wrap { width: calc(100% - 36px); }
   .top { gap: 18px; }
+  .shares figure { flex-direction: column; align-items: flex-start; gap: 16px; }
   table, thead, tbody, th, td { display: block; height: auto; }
   tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-left: 32px; }
   tbody tr { margin-top: 20px; }
