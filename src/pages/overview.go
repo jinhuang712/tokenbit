@@ -55,7 +55,7 @@ func pnUnpriced(t stats) (more, why string) {
 }
 
 func unpricedText(requests int64) string {
-	return Amount(requests, "次请求缺少价格，没有计入", "request") + Say("", " without a price left out")
+	return Amount(requests, "次请求缺少价格信息，未计入", "request") + Say("", " without a price left out")
 }
 
 // pnFigureText keeps a range without requests from reading as zero.

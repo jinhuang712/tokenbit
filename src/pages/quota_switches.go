@@ -65,7 +65,7 @@ var quotaClients = map[string]string{"chatgpt": "codex", "claude": "claude", "go
 func quotaClient(sub string) (client, blocked string) {
 	client = quotaClients[sub]
 	if client == "" {
-		return "", Say("还不支持查询", "Cannot be checked yet")
+		return "", Say("暂不支持查询", "Cannot be checked yet")
 	}
 	if runtime.GOOS != "darwin" && (client == "codex" || client == "antigravity-cli") {
 		return "", macOnly.String()
@@ -108,18 +108,18 @@ func quotaOffer(v *Screen, sub string) (offer []quota.Source, blocked string) {
 // usableProfiles are the folders of a client that are read, and what to say
 // when they give no login.
 func usableProfiles(all []index.Source, client string) (usable []index.Source, blocked string) {
-	blocked = fmt.Sprintf(Say("没有发现 %s", "%s not found"), pnClientName(client))
+	blocked = fmt.Sprintf(Say("未检测到 %s", "%s not found"), pnClientName(client))
 	for _, p := range all {
 		switch {
 		case p.Client != client || p.Status == "not_found":
 		case p.Status == "disabled":
-			blocked = Say("来源已停用", "The source is off")
+			blocked = Say("数据来源已停用", "The source is off")
 		default:
 			usable = append(usable, p)
 		}
 	}
 	if len(usable) > 0 {
-		blocked = Say("还没有登录的记录", "No login on record yet")
+		blocked = Say("暂无登录记录", "No login on record yet")
 	}
 	return usable, blocked
 }
@@ -211,13 +211,13 @@ func GoKeys() []string {
 func quotaWay(source quota.Source) string {
 	switch {
 	case source.Client == "codex":
-		return Say("Codex 当前登录", "Codex login")
+		return Say("Codex 当前账号", "Codex login")
 	case source.Client == "claude":
 		return Say("Claude Code 状态栏", "Claude Code status line")
 	case source.Client == "antigravity-cli":
-		return Say("Antigravity CLI 当前登录", "Antigravity CLI login")
+		return Say("Antigravity CLI 当前账号", "Antigravity CLI login")
 	case source.KeyEnv != "":
-		return Say("环境变量里的 Go 密钥", "Go key in the environment")
+		return Say("环境变量中的 Go 密钥", "Go key in the environment")
 	case source.Account == quota.OpenCodeActive:
 		return Say("当前 Go 密钥", "Current Go key")
 	}
@@ -228,11 +228,11 @@ func quotaWay(source quota.Source) string {
 func quotaWayTip(source quota.Source) string {
 	switch source.Client {
 	case "codex":
-		return Say("请 Codex 只读地查询额度，先核对账号\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Asks Codex for the quota, read-only, once the account matches\nAbout every four minutes, every minute when little is left, while the app is open")
+		return Say("通过 Codex 以只读方式查询额度，查询前会核对账号\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Asks Codex for the quota, read-only, once the account matches\nAbout every four minutes, every minute when little is left, while the app is open")
 	case "claude":
-		return Say("Claude Code 只把额度告诉它的状态栏，读取时不联网\n告诉 Agent：“把我的状态栏接到 Tokenbit”", "Claude Code tells its quota only to its status line; reading it needs no network\nTell your agent: \"Connect my status line to Tokenbit\"")
+		return Say("Claude Code 仅向状态栏提供额度，读取时无需联网\n可以告诉 Agent：“把我的状态栏接入 Tokenbit”", "Claude Code tells its quota only to its status line; reading it needs no network\nTell your agent: \"Connect my status line to Tokenbit\"")
 	case "antigravity-cli":
-		return Say("请 Antigravity CLI 查询额度，无法核对账号，它可能会续期登录\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nAbout every four minutes, every minute when little is left, while the app is open")
+		return Say("通过 Antigravity CLI 查询额度，无法核对账号，查询时可能会刷新登录状态\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nAbout every four minutes, every minute when little is left, while the app is open")
 	}
-	return Say("用这个密钥只查询用量，密钥不会被保存\n约四分钟一次，快用完时每分钟一次，只在桌面应用打开时", "Uses the key only to ask for the usage, and never stores it\nAbout every four minutes, every minute when little is left, while the app is open")
+	return Say("此密钥仅用于查询用量，Tokenbit 不会保存密钥\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Uses the key only to ask for the usage, and never stores it\nAbout every four minutes, every minute when little is left, while the app is open")
 }

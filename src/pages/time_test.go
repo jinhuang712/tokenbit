@@ -61,26 +61,26 @@ func (w *gatedWindow) picked() timeRange { return w.went[len(w.went)-1].timeRang
 func TestUsualRangesOpenFromTheBar(t *testing.T) {
 	w := openRange(t, Selection{})
 	w.press(t, "常用时间")
-	if !w.HasText("快速选择") || w.HasText("用过") {
+	if !w.HasText("快速选择") || w.HasText("最近使用") {
 		t.Fatal(w.Texts())
 	}
 	w.press(t, "昨天")
 	if w.picked() != (timeRange{Period: periodYesterday}) || w.HasText("快速选择") {
 		t.Fatal(w.picked(), w.Texts())
 	}
-	if !w.HasText("起点 12/21") || !w.HasText("终点 12/21") {
+	if !w.HasText("开始时间 12/21") || !w.HasText("结束时间 12/21") {
 		t.Fatal(w.Texts())
 	}
 	w.press(t, "常用时间")
-	w.press(t, "前一段")
-	w.press(t, "前一段")
+	w.press(t, "上一时段")
+	w.press(t, "上一时段")
 	if want := daySpanOf(-3, -3); w.picked() != want || !w.HasText("快速选择") {
 		t.Fatal(w.picked(), want)
 	}
 	if len(pnTime.used) != 1 {
 		t.Fatal("the ranges on the way are kept", pnTime.used)
 	}
-	w.press(t, "上个账期")
+	w.press(t, "上一账期")
 	if w.picked() != (timeRange{Period: periodMonth, Back: 1}) {
 		t.Fatal(w.picked())
 	}
@@ -107,10 +107,10 @@ func TestTypedCountsNameARange(t *testing.T) {
 	w.Type("36")
 	w.press(t, "小时")
 	w.press(t, "应用")
-	if w.picked() != lastSeconds(36*secondsPerHour) || !w.HasText("起点 36 小时前") {
+	if w.picked() != lastSeconds(36*secondsPerHour) || !w.HasText("开始时间 36 小时前") {
 		t.Fatal(w.picked(), w.Texts())
 	}
-	w.press(t, "起点 36 小时前")
+	w.press(t, "开始时间 36 小时前")
 	if !w.HasText("相对时间") || pnTime.back.count.Peek() != "36" || pnTime.back.unit.Peek() != "h" {
 		t.Fatal(w.Texts())
 	}

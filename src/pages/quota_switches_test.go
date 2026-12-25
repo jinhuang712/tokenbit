@@ -37,9 +37,9 @@ func TestQuotaOffer(t *testing.T) {
 		{name: "go login", sub: "opencode-go", profile: index.Source{Client: "opencode"}, want: []string{"go-local"}},
 		{name: "go connection", sub: "opencode-go", profile: index.Source{Client: "opencode", OpenCodeLoginStore: "database"}, want: []string{"go-active"}},
 		{name: "go keys of the environment", sub: "opencode-go", profile: index.Source{Client: "opencode"}, keys: []string{"TOKENBIT_GO_KEY", "TOKENBIT_GO_KEY_WORK"}, want: []string{"go-local", "go-default", "go-key-work"}},
-		{name: "an extra folder has no login", sub: "opencode-go", profile: index.Source{Client: "opencode", ExtraProfile: true}, blocked: "还没有登录的记录"},
-		{name: "disabled", sub: "claude", profile: index.Source{Client: "claude", Status: "disabled"}, blocked: "来源已停用"},
-		{name: "missing", sub: "claude", profile: index.Source{Client: "claude", Status: "not_found"}, blocked: "没有发现 Claude"},
+		{name: "an extra folder has no login", sub: "opencode-go", profile: index.Source{Client: "opencode", ExtraProfile: true}, blocked: "暂无登录记录"},
+		{name: "disabled", sub: "claude", profile: index.Source{Client: "claude", Status: "disabled"}, blocked: "数据来源已停用"},
+		{name: "missing", sub: "claude", profile: index.Source{Client: "claude", Status: "not_found"}, blocked: "未检测到 Claude"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.profile.Profile = cmp.Or(tc.profile.Profile, "p")

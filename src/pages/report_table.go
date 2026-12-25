@@ -34,12 +34,12 @@ func pnReportTable(v *Screen) {
 	ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
 		before, now := v.weekBefore(), Say("上周", "Last week")
 		if v.Select.Week == 0 {
-			before, now = Say("上周此时", "Last week by now"), Say("本周", "This week")
+			before, now = Say("上周同期", "Last week by now"), Say("本周", "This week")
 		}
 		pnModelLine(20, func() {
 			glyph("report", 15, pnIcon)
 			pnSpaceAside(7)
-			pnText(Say("关键数字", "Key figures"), 12, pnMute)
+			pnText(Say("关键指标", "Key figures"), 12, pnMute)
 		}, pnColumnName("history", before), pnColumnName("calendar", now), pnColumnName("change", Say("变化", "Change")))
 		pnSpace(4)
 		for i, row := range reportRows(v) {
@@ -92,8 +92,8 @@ func reportRows(v *Screen) []reportRow {
 	}
 	if w.Refusals != (index.Change{}) {
 		row := newReportRow(w.Refusals, func(n float64) string { return fmt.Sprintf(Say("%.0f 次", "%.0f"), n) }, pointsText)
-		row.icon, row.name, row.unit = "stop", Say("被限额挡住", "Stopped by a limit"), "Claude"
-		row.tip = Say("同一个额度窗口只算一次\n只有 Claude Code 的日志记录了这件事", "Counted once per quota window\nOnly the logs of Claude Code record it")
+		row.icon, row.name, row.unit = "stop", Say("触发限额", "Stopped by a limit"), "Claude"
+		row.tip = Say("同一额度窗口内只计一次\n仅 Claude Code 的日志包含此项记录", "Counted once per quota window\nOnly the logs of Claude Code record it")
 		rows = append(rows, row)
 	}
 	return rows
@@ -117,7 +117,7 @@ func tokenRow(v *Screen) reportRow {
 	before, now := float64(v.Previous.Token), float64(v.Total.Token)
 	row := newReportRow(index.Change{Before: &before, Now: &now}, tokenFigure, percentText)
 	row.icon, row.name = "token", Say("用量", "Usage")
-	row.tip = fmt.Sprintf(Say("列出变化最大的模型\n%s 次请求变为 %s 次", "Lists the models that changed most\nFrom %s to %s requests"), pnComma(v.Previous.Requests), pnComma(v.Total.Requests))
+	row.tip = fmt.Sprintf(Say("列出用量变化最大的模型\n请求数由 %s 次变为 %s 次", "Lists the models that changed most\nFrom %s to %s requests"), pnComma(v.Previous.Requests), pnComma(v.Total.Requests))
 	moved := slices.Clone(v.Weekly.Models[:min(pnReportModels, len(v.Weekly.Models))])
 	sortByNow(moved)
 	for _, m := range moved {
@@ -134,7 +134,7 @@ func sortByNow(models []index.WeekModel) {
 
 func moneyRow(v *Screen) reportRow {
 	row := newReportRow(index.Change{Before: spent(v.Previous), Now: spent(v.Total)}, moneyFigure, percentText)
-	row.icon, row.name = "price", Say("金额", "API value")
+	row.icon, row.name = "price", Say("等价估值", "API value")
 	row.more, row.tip = pnUnpriced(v.Total)
 	for _, sub := range v.Weekly.Subscriptions {
 		if max(orZero(sub.USD.Before), orZero(sub.USD.Now)) < 1 {
@@ -189,8 +189,8 @@ func speedRow(v *Screen) reportRow {
 
 func weekQuotaRow(w *index.Weekly) reportRow {
 	row := newReportRow(w.Quota, shareFigure, pointsText)
-	row.icon, row.name, row.unit = "pie", Say("每周额度", "Weekly quota"), Say("最高用到", "highest use")
-	row.tip = Say("这段时间里读到的最高值，没有读数的时候可能更高", "The highest reading of the week, which may miss a higher one in between")
+	row.icon, row.name, row.unit = "pie", Say("每周额度", "Weekly quota"), Say("最高使用比例", "highest use")
+	row.tip = Say("该周读取到的最高值，两次读取之间的实际值可能更高", "The highest reading of the week, which may miss a higher one in between")
 	subs := slices.DeleteFunc(slices.Clone(w.Subscriptions), func(s index.WeekSubscription) bool { return s.Quota == index.Change{} })
 	slices.SortStableFunc(subs, func(a, b index.WeekSubscription) int { return cmp.Compare(orZero(b.Quota.Now), orZero(a.Quota.Now)) })
 	if len(subs) < 2 {

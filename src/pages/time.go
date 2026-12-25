@@ -129,9 +129,9 @@ func pnRangeBar(v *Screen, nav func(Selection)) {
 			glyph("calendar", 15, pnIconLit)
 			glyph("chevron-down", 12, pnArrow)
 		})
-		pnTimePart(v, pnTimeFrom, Say("起点 ", "From ")+from, func() { pnText(from, 13, pnInk).Style(s.NoWrap(true), s.FontFeatures(pnDigits)) })
+		pnTimePart(v, pnTimeFrom, Say("开始时间 ", "From ")+from, func() { pnText(from, 13, pnInk).Style(s.NoWrap(true), s.FontFeatures(pnDigits)) })
 		glyph("arrow", 14, pnArrow)
-		pnTimePart(v, pnTimeUntil, Say("终点 ", "Until ")+until, func() { pnText(until, 13, pnInk).Style(s.NoWrap(true), s.FontFeatures(pnDigits)) })
+		pnTimePart(v, pnTimeUntil, Say("结束时间 ", "Until ")+until, func() { pnText(until, 13, pnInk).Style(s.NoWrap(true), s.FontFeatures(pnDigits)) })
 	})
 	ui.PopoverBase(bar, pnTime.shown, func(panel ui.Element) {
 		panel.Label(Say("时间范围", "Time range")).Style(
@@ -172,7 +172,7 @@ var pnUsualRanges = []struct {
 	{words{"最近 7 天", "Last 7 days"}, lastDays(7)},
 	{words{"最近 30 天", "Last 30 days"}, lastDays(30)},
 	{words{"本账期", "This cycle"}, timeRange{Period: periodMonth}},
-	{words{"上个账期", "Last cycle"}, timeRange{Period: periodMonth, Back: 1}},
+	{words{"上一账期", "Last cycle"}, timeRange{Period: periodMonth, Back: 1}},
 }
 
 func usual(r timeRange) bool {
@@ -197,7 +197,7 @@ func pnQuickPanel(v *Screen, nav func(Selection)) {
 		pnUsualRows(v, nav)
 		if len(pnTime.used) > 0 {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-				pnPanelTitle("history", Say("用过", "Used before"))
+				pnPanelTitle("history", Say("最近使用", "Used before"))
 				for _, r := range pnTime.used {
 					pnUsedRow(v, nav, r)
 				}
@@ -273,8 +273,8 @@ func pnSteps(v *Screen, nav func(Selection)) {
 	if !r.running() {
 		on = func() { pnTime.show(v, nav, r.step(at, 1, now)) }
 	}
-	pnStep("chevron-left", Say("前一段", "Earlier"), back)
-	pnStep("chevron-right", Say("后一段", "Later"), on)
+	pnStep("chevron-left", Say("上一时段", "Earlier"), back)
+	pnStep("chevron-right", Say("下一时段", "Later"), on)
 }
 
 // pnStep is a small button with an arrow. Without a tap it leads nowhere and

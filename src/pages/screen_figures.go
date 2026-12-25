@@ -78,13 +78,13 @@ func NewScreen(sel Selection, r index.Report, now time.Time) *Screen {
 func brokenSettings(r index.Report) []string {
 	var notices []string
 	if r.QuotaError {
-		notices = append(notices, Say("已跳过损坏的额度绑定", "Skipped a broken quota link"))
+		notices = append(notices, Say("已忽略损坏的额度绑定", "Skipped a broken quota link"))
 	}
 	if r.ProfilesError {
-		notices = append(notices, Say("额外目录设置无效，已暂停读取额外来源", "The setting for extra folders is invalid, so they are not read"))
+		notices = append(notices, Say("附加目录的设置无效，已暂停读取这些目录", "The setting for extra folders is invalid, so they are not read"))
 	}
 	if r.SettingsError {
-		notices = append(notices, Say("本地设置无效，保留上次设置", "The local settings are invalid, so the last ones stay"))
+		notices = append(notices, Say("设置文件无效，已沿用上次的设置", "The local settings are invalid, so the last ones stay"))
 	}
 	return notices
 }
@@ -99,17 +99,17 @@ const pnGapShare = 100
 func coverageGaps(r index.Report, now time.Time) []string {
 	var notices []string
 	if r.Stale {
-		notices = append(notices, Say("旧快照", "Old snapshot"))
+		notices = append(notices, Say("数据已过期", "Old snapshot"))
 	}
 	c := r.Coverage
 	if c.Pending > 0 && catchingUp(r.Sources, now) {
-		notices = append(notices, Say("正在补录 ", "Catching up on ")+Amount(int64(c.Pending), "份日志", "log"))
+		notices = append(notices, Say("正在读取 ", "Catching up on ")+Amount(int64(c.Pending), "份日志", "log"))
 	}
 	if c.Failed > 0 {
-		notices = append(notices, Amount(int64(c.Failed), "份日志读不出来", "unreadable log"))
+		notices = append(notices, Amount(int64(c.Failed), "份日志无法读取", "unreadable log"))
 	}
 	if gaps := c.Gaps - c.Reasons["antigravity_cache_unknown"]; int64(gaps)*pnGapShare > c.Requests {
-		notices = append(notices, Amount(int64(gaps), "次请求的用量不确定", "request")+Say("", " of uncertain usage"))
+		notices = append(notices, Amount(int64(gaps), "次请求的用量无法确定", "request")+Say("", " of uncertain usage"))
 	}
 	return notices
 }
@@ -182,7 +182,7 @@ func applyWindowStatusSuffix(a *Allowance, w meter.Window) {
 	case w.Stale:
 		a.Status += staleWindowStatusSuffix(w.Reason)
 	case w.Muted:
-		a.Status += Say(" · 已静音", " · muted")
+		a.Status += Say(" · 已关闭提醒", " · muted")
 	case w.Risk:
 		a.Key = w.Key
 	}
@@ -191,11 +191,11 @@ func applyWindowStatusSuffix(a *Allowance, w meter.Window) {
 func staleWindowStatusSuffix(reason string) string {
 	switch reason {
 	case "window_unreported":
-		return Say(" · 未再报告", " · no longer reported")
+		return Say(" · 已停止上报", " · no longer reported")
 	case "ambiguous_window":
-		return Say(" · 快照冲突", " · readings disagree")
+		return Say(" · 数据冲突", " · readings disagree")
 	case "awaiting_reset_observation":
-		return Say(" · 等待重置后读数", " · waiting for a reading after the reset")
+		return Say(" · 等待重置后的数据", " · waiting for a reading after the reset")
 	case "expired", "":
 		// The last reading and its age are shown separately.
 		return ""

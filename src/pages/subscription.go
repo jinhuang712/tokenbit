@@ -53,13 +53,13 @@ func pnWorth(v *Screen) {
 	used, usedMore, usedTip := pnWorthUsed(e)
 	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(14)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			pnWorthFigure("cycle", Say("本期预期总值", "Expected this cycle"), whole, more).Tooltip(pnWorthTip(v))
+			pnWorthFigure("cycle", Say("本期预估总值", "Expected this cycle"), whole, more).Tooltip(pnWorthTip(v))
 			pnWorthFigure("price", Say("本期已用", "Used this cycle"), used, usedMore).Tooltip(usedTip)
-			pnWorthFigure("pie", Say("用掉", "Share used"), part, "").Tooltip(pnElapsed(e, pnNow(v)))
-			pnWorthFigure("calendar", Say("每周预期", "Expected per week"), week, more).Tooltip(pnWorthTip(v))
+			pnWorthFigure("pie", Say("使用比例", "Share used"), part, "").Tooltip(pnElapsed(e, pnNow(v)))
+			pnWorthFigure("calendar", Say("每周预估", "Expected per week"), week, more).Tooltip(pnWorthTip(v))
 		})
 		if e.UsedShare != nil {
-			pnShareLine(*e.UsedShare, pnTools[toolKind(v.Select.Subscription)]).Label(Say("本期额度用掉 ", "Quota used this cycle: ") + part)
+			pnShareLine(*e.UsedShare, pnTools[toolKind(v.Select.Subscription)]).Label(Say("本期额度已使用 ", "Quota used this cycle: ") + part)
 		}
 	})
 }
@@ -73,7 +73,7 @@ func pnWorthFigure(icon, label, value, more string) ui.Element {
 func pnWorthUsed(e *index.ExpectedValue) (text, more, tip string) {
 	if e.ByLimits() && e.UsedShare != nil {
 		used := *e.UsedShare * *e.PeriodUSD
-		return pnTens(used), "", Say("由官方的每月读数折算，包含其他设备\n这台电脑上记录到 ", "From the official monthly reading, with other devices\nOn record on this computer: ") + pnMoney(e.Used.Estimate)
+		return pnTens(used), "", Say("根据官方的每月用量折算，包括其他设备\n本机记录的用量为 ", "From the official monthly reading, with other devices\nOn record on this computer: ") + pnMoney(e.Used.Estimate)
 	}
 	t := asStats(e.Used)
 	more, tip = pnUnpriced(t)
@@ -121,35 +121,35 @@ func pnWorthTip(v *Screen) string {
 
 func worthTip(e *index.ExpectedValue, now time.Time, name func(account string) string) string {
 	if e.PeriodUSD == nil {
-		return Say("需要同一段时间的额度读数和本机用量才能推算", "The estimate needs quota readings and local usage of the same time")
+		return Say("需要同一时段的额度数据和本机用量，才能估算", "The estimate needs quota readings and local usage of the same time")
 	}
 	if e.ByLimits() {
-		return fmt.Sprintf(Say("官方公布的每月和每周上限\n按这台电脑用过的 %s 计算，换模型后上限不同", "The published limits of a month and a week\nWorked out for %s, as used on this computer; other models have other limits"), strings.Join(e.Models, Say("、", ", ")))
+		return fmt.Sprintf(Say("采用官方公布的每月和每周上限\n按本机使用过的 %s 计算，其他模型的上限不同", "The published limits of a month and a week\nWorked out for %s, as used on this computer; other models have other limits"), strings.Join(e.Models, Say("、", ", ")))
 	}
-	lines := []string{Say("由近 30 天的用量和额度读数推算", "Estimated from the usage and quota readings of the last 30 days")}
+	lines := []string{Say("根据近 30 天的用量和额度数据估算", "Estimated from the usage and quota readings of the last 30 days")}
 	if !e.End.After(now) {
-		lines[0] = Say("由这一期的用量和额度读数推算", "Estimated from the usage and quota readings of this cycle")
+		lines[0] = Say("根据本期的用量和额度数据估算", "Estimated from the usage and quota readings of this cycle")
 	}
 	for _, a := range e.Accounts {
 		line := strings.TrimSpace(fmt.Sprintf(Say("%s 每周 %s", "%s %s a week"), name(a.Account), pnTens(a.WeekUSD)))
 		if a.Windows > 1 {
-			line += fmt.Sprintf(Say("（%d 段：%s 到 %s）", " (%d stretches: %s to %s)"), a.Windows, pnTens(a.LowUSD), pnTens(a.HighUSD))
+			line += fmt.Sprintf(Say("（共 %d 个时段，%s 至 %s）", " (%d stretches: %s to %s)"), a.Windows, pnTens(a.LowUSD), pnTens(a.HighUSD))
 		}
 		lines = append(lines, line)
 	}
 	switch {
 	case e.Exceeded():
-		return strings.Join(append(lines, Say("已用超过这个估值，额度多半用在别的电脑上", "More was used than this estimate, so most of the quota probably went to other computers")), "\n")
+		return strings.Join(append(lines, Say("已用超过此估值，额度可能主要用于其他电脑", "More was used than this estimate, so most of the quota probably went to other computers")), "\n")
 	case e.LowerBound:
-		lines = append(lines, Say("有额度或用量算不出价格，实际更高", "Some quota or usage has no price, so the real figure is higher"))
+		lines = append(lines, Say("部分额度或用量缺少价格信息，实际值更高", "Some quota or usage has no price, so the real figure is higher"))
 	}
-	return strings.Join(append(lines, Say("其他电脑上的用量不在内，会使结果偏低", "Usage on other computers is not in it, which makes the result too low")), "\n")
+	return strings.Join(append(lines, Say("不包括其他电脑上的用量，因此结果会偏低", "Usage on other computers is not in it, which makes the result too low")), "\n")
 }
 
 // pnElapsed sets the used share against the time that has passed.
 func pnElapsed(e *index.ExpectedValue, now time.Time) string {
 	passed := float64(now.Sub(e.From)) / float64(e.End.Sub(e.From))
-	return fmt.Sprintf(Say("本期 %s 到 %s，时间过了 %.0f%%", "%s to %s, with %.0f%% of the time gone"), e.From.Local().Format(dayLayout()), e.End.Add(-time.Second).Local().Format(dayLayout()), min(max(passed, 0), 1)*100)
+	return fmt.Sprintf(Say("本期 %s 至 %s，时间已过 %.0f%%", "%s to %s, with %.0f%% of the time gone"), e.From.Local().Format(dayLayout()), e.End.Add(-time.Second).Local().Format(dayLayout()), min(max(passed, 0), 1)*100)
 }
 
 // pnShareLine is one line of blocks across the page, lit up to share.

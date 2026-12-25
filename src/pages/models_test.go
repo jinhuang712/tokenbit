@@ -84,10 +84,10 @@ func press(t *testing.T, tt *ui.Tester, name string) {
 
 func TestTheOtherModelsOpenInPlace(t *testing.T) {
 	tt := modelTester(t, modelsScreen(t))
-	if text := tt.Texts(); slices.Contains(text, "c") || !slices.Contains(text, "另外 2 个") {
+	if text := tt.Texts(); slices.Contains(text, "c") || !slices.Contains(text, "其余 2 个") {
 		t.Fatal(text)
 	}
-	press(t, tt, "另外 2 个")
+	press(t, tt, "其余 2 个")
 	if text := tt.Texts(); !slices.Contains(text, "c") || !slices.Contains(text, "收起") {
 		t.Fatal(text)
 	}
@@ -109,7 +109,7 @@ func TestADayNamesItsLargestModels(t *testing.T) {
 	v := modelsScreen(t)
 	day, shades := v.ModelDays[len(v.ModelDays)-2], modelShades(v.ModelDays)
 	tip := pnModelDayTip(day, shades, "").text()
-	if !strings.HasPrefix(tip, "12/21  7.75B\ngpt-6.3-astra  1.00B\n") || !strings.HasSuffix(tip, "\n另外 4 个") {
+	if !strings.HasPrefix(tip, "12/21  7.75B\ngpt-6.3-astra  1.00B\n") || !strings.HasSuffix(tip, "\n其余 4 个") {
 		t.Fatal(tip)
 	}
 	if tip = pnModelDayTip(day, shades, "b").text(); tip != "12/21  7.75B\nb  650.0M" {

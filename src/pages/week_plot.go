@@ -25,7 +25,7 @@ func (d weekPlot) show() {
 	d.earlier = pnMoves.row("before ", d.beforeHeights())
 	first := d.days[0].At
 	ui.ZStack().Style(s.Width(s.Fill), s.Height(pnWeekPlot+pnPlotFoot)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label(Say("每日金额与前一周对比", "Daily value beside the week before")).
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Label(Say("每日估值与前一周的对比", "Daily value beside the week before")).
 			Draw(func(p *ui.Painter, r ui.Rect) { d.in(r).draw(p) })
 		pnDayStrips(pnDaysInWeek, pnWeekPlot, func(i int, strip ui.Element) {
 			strip.Draw(func(p *ui.Painter, r ui.Rect) {

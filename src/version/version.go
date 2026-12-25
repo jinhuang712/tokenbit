@@ -4,4 +4,4 @@ package version
 
 // Number is the version in mygo.json, which the packages carry. A test keeps
 // them equal.
-const Number = "0.1.4"
+const Number = "0.1.5"

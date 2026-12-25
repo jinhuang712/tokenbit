@@ -65,7 +65,7 @@ func TestConfigSwitchesQueries(t *testing.T) {
 	v.Quota = []quota.State{{Source: source, Enabled: true, Code: "relay_stale"}}
 	actions = nil
 	tt = configTester(t, v)
-	if !tt.HasText("等 Claude Code 的下一次回答") {
+	if !tt.HasText("等待 Claude Code 的下一次回复") {
 		t.Fatal(tt.Texts())
 	}
 	flip(t, tt, "Claude")
@@ -97,25 +97,25 @@ func TestConfigListsOnlyWhatWasFound(t *testing.T) {
 	v.Found = []index.Found{{Subscription: "claude", Signs: []string{"quota_reading", "usage"}}, {Subscription: "zai-coding", Signs: []string{"recorded"}}}
 	tt := configTester(t, v)
 	texts := tt.Texts()
-	for _, absent := range []string{"Google AI Ultra", "OpenCode Go", "重置机会快到期", "这台电脑上还没有发现订阅"} {
+	for _, absent := range []string{"Google AI Ultra", "OpenCode Go", "重置机会即将到期", "本机暂未发现任何订阅"} {
 		if slices.Contains(texts, absent) {
 			t.Error("lists", absent, texts)
 		}
 	}
-	if !slices.Contains(texts, "zai-coding") || !slices.Contains(texts, "还不支持查询") {
+	if !slices.Contains(texts, "zai-coding") || !slices.Contains(texts, "暂不支持查询") {
 		t.Error("a plan that was recorded is missing", texts)
 	}
-	if got := signsText(v.Found[0].Signs); got != "发现依据：本机有额度读数、近期有用量" {
+	if got := signsText(v.Found[0].Signs); got != "发现依据：本机有额度数据、近期有用量" {
 		t.Error(got)
 	}
 	v.Found = nil
-	if tt = configTester(t, v); !tt.HasText("这台电脑上还没有发现订阅") {
+	if tt = configTester(t, v); !tt.HasText("本机暂未发现任何订阅") {
 		t.Error(tt.Texts())
 	}
 }
 
 func TestANewSubscriptionIsMarkedQuietly(t *testing.T) {
-	const row, foot = "新发现，额度查询还没打开", "新发现 2 份订阅，额度查询还没打开"
+	const row, foot = "新发现的订阅，尚未开启额度查询", "发现 2 个新订阅，尚未开启额度查询"
 	v := configScreen()
 	v.Fresh = []string{"claude", "chatgpt"}
 	v.Quota = []quota.State{{Client: "codex", Subscription: "chatgpt", Enabled: true, Code: "pending"}}
@@ -146,7 +146,7 @@ func TestConfigSwitchesOneNotice(t *testing.T) {
 	now := v.Settings.Notices()
 	v.SaveNotices = func(change func(*meter.Notices)) { change(&now) }
 	tt := configTester(t, v)
-	flip(t, tt, "重置机会快到期")
+	flip(t, tt, "重置机会即将到期")
 	if now != (meter.Notices{RunOut: true}) {
 		t.Fatal(now)
 	}
@@ -163,13 +163,13 @@ func TestQuotaHow(t *testing.T) {
 		state quota.State
 		want  configText
 	}{
-		{quota.State{Code: "ok", LastSuccess: at, Next: overviewNow.Add(time.Minute)}, configText{text: "Codex 当前登录", tip: "上次读到 " + at.Format("15:04") + "\n" + overviewNow.Add(time.Minute).Format("15:04") + " 再查"}},
+		{quota.State{Code: "ok", LastSuccess: at, Next: overviewNow.Add(time.Minute)}, configText{text: "Codex 当前账号", tip: "上次读取 " + at.Format("15:04") + "\n下次查询 " + overviewNow.Add(time.Minute).Format("15:04")}},
 		{quota.State{Code: "pending"}, configText{text: "正在读取…"}},
-		{quota.State{Code: "timeout", LocalAsOf: at}, configText{text: "Codex 当前登录", tip: "上次读到 " + at.Format("15:04")}},
-		{quota.State{Code: "account_mismatch"}, configText{text: "账号换过了，请关掉再打开", tip: "关掉再打开，就改查现在登录的账号", warns: true}},
-		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥换过了，请关掉再打开", tip: "关掉再打开，就改用新的密钥，旧密钥的读数会清掉", warns: true}},
-		{quota.State{Code: "unauthorized"}, configText{text: "登录失效，请打开一次 Codex", warns: true}},
-		{quota.State{Code: "client_missing"}, configText{text: "没有找到 Codex", warns: true}},
+		{quota.State{Code: "timeout", LocalAsOf: at}, configText{text: "Codex 当前账号", tip: "上次读取 " + at.Format("15:04")}},
+		{quota.State{Code: "account_mismatch"}, configText{text: "账号已切换，请重新开启", tip: "关闭后重新开启，即可查询当前登录的账号", warns: true}},
+		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥已更换，请重新开启", tip: "关闭后重新开启，即可使用新密钥，旧密钥的额度数据将被清除", warns: true}},
+		{quota.State{Code: "unauthorized"}, configText{text: "登录已失效，请打开一次 Codex", warns: true}},
+		{quota.State{Code: "client_missing"}, configText{text: "未找到 Codex", warns: true}},
 	} {
 		if got := how(tc.state); got != tc.want {
 			t.Errorf("%+v, want %+v", got, tc.want)
@@ -190,20 +190,20 @@ func TestBillingTextNamesAccountsWithTheirOwnDay(t *testing.T) {
 
 func TestCreditsTip(t *testing.T) {
 	v := configScreen()
-	if tip := creditsTip(v); !strings.Contains(tip, "先打开") {
+	if tip := creditsTip(v); !strings.Contains(tip, "开启 ChatGPT") {
 		t.Fatal(tip)
 	}
 	v.Quota = []quota.State{{Client: "codex", Enabled: true}}
-	if tip := creditsTip(v); !strings.Contains(tip, "还没有报告") {
+	if tip := creditsTip(v); !strings.Contains(tip, "尚未提供") {
 		t.Fatal(tip)
 	}
 	ends := overviewNow.Add(24 * time.Hour)
 	v.Quota[0].Inventory = &quota.Inventory{Available: 2, AsOf: overviewNow, Expiries: []time.Time{ends}}
-	if tip := creditsTip(v); tip != "还有 2 次重置机会\n最近一次 "+ends.Format("01/02 15:04")+" 到期" {
+	if tip := creditsTip(v); tip != "剩余 2 次重置机会\n最早一次将于 "+ends.Format("01/02 15:04")+" 到期" {
 		t.Fatal(tip)
 	}
 	v.Quota[0].Inventory.AsOf = overviewNow.Add(-2 * time.Hour)
-	if tip := creditsTip(v); !strings.HasPrefix(tip, v.Quota[0].Inventory.AsOf.Format("15:04")+" 读到 2 次") {
+	if tip := creditsTip(v); !strings.HasPrefix(tip, "截至 "+v.Quota[0].Inventory.AsOf.Format("15:04")+"，剩余 2 次") {
 		t.Fatal(tip)
 	}
 }

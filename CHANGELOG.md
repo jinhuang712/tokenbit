@@ -2,6 +2,12 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.5 — 2026-12-26
+
+### Changed
+
+- **The Chinese interface is written anew.** Its texts followed the English sentence by sentence. They now read as Chinese, and use the same words as the README and the guide. The English texts and everything else stay as they were.
+
 ## 0.1.4 — 2026-12-25
 
 ### Changed

@@ -41,7 +41,7 @@ func subscriptionScreen() *Screen {
 func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
 	p := openOverview(t, subscriptionScreen())
 	// The period keeps its figures while the table follows the range.
-	for _, text := range []string{"$9,630", "$4,125", "43%", "$2,170", "账号 1", "每周 $1,010", "账号 2", "每周 $1,160", "12 天前", "$519", "claude-3", "另外 3 个"} {
+	for _, text := range []string{"$9,630", "$4,125", "43%", "$2,170", "账号 1", "每周 $1,010", "账号 2", "每周 $1,160", "12 天前", "$519", "claude-3", "其余 3 个"} {
 		if !p.HasText(text) {
 			t.Error("missing", text, p.Texts())
 		}
@@ -53,7 +53,7 @@ func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
 	}
 	p.Scroll(ui.Point{X: 600, Y: 400}, 0, 400) // the smallest window cuts the table
 	p.Advance(time.Second)
-	if err := p.Click("另外 3 个"); err != nil {
+	if err := p.Click("其余 3 个"); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.went[len(p.went)-1]; got != (Selection{Page: "models", Subscription: "claude"}) {
@@ -63,15 +63,15 @@ func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
 
 func TestWorthSaysWhatItRestsOn(t *testing.T) {
 	v := subscriptionScreen()
-	want := "由近 30 天的用量和额度读数推算\n账号 1 每周 $1,010（2 段：$470 到 $1,340）\n账号 2 每周 $1,160\n其他电脑上的用量不在内，会使结果偏低"
+	want := "根据近 30 天的用量和额度数据估算\n账号 1 每周 $1,010（共 2 个时段，$470 至 $1,340）\n账号 2 每周 $1,160\n不包括其他电脑上的用量，因此结果会偏低"
 	if got := pnWorthTip(v); got != want {
 		t.Errorf("%q", got)
 	}
-	if got := pnElapsed(v.Expected, overviewNow); got != "本期 12/01 到 12/31，时间过了 70%" {
+	if got := pnElapsed(v.Expected, overviewNow); got != "本期 12/01 至 12/31，时间已过 70%" {
 		t.Errorf("%q", got)
 	}
 	v.Expected.LowerBound = true
-	if got := pnWorthTip(v); !strings.Contains(got, "实际更高") {
+	if got := pnWorthTip(v); !strings.Contains(got, "实际值更高") {
 		t.Errorf("%q", got)
 	}
 	v.Aliases = map[string]string{"org-a": "工作"}
@@ -87,7 +87,7 @@ func TestWorthWithoutAnEstimate(t *testing.T) {
 		t.Error(p.Texts())
 	}
 	v.Expected, v.Models = nil, nil
-	if p := openOverview(t, v); p.HasText("本期预期总值") || !p.HasText("这段时间没有用量") {
+	if p := openOverview(t, v); p.HasText("本期预估总值") || !p.HasText("所选时间内没有用量") {
 		t.Error("a narrower filter has no worth of its own", p.Texts())
 	}
 }
@@ -106,7 +106,7 @@ func TestWorthOfAPlanWithPublishedLimits(t *testing.T) {
 			t.Error("missing", text, p.Texts())
 		}
 	}
-	if _, _, tip := pnWorthUsed(v.Expected); !strings.HasSuffix(tip, "这台电脑上记录到 $0.24") {
+	if _, _, tip := pnWorthUsed(v.Expected); !strings.HasSuffix(tip, "本机记录的用量为 $0.24") {
 		t.Errorf("%q", tip)
 	}
 	if tip := pnWorthTip(v); !strings.Contains(tip, "deepseek-v4.1-flash") {

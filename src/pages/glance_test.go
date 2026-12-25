@@ -47,9 +47,9 @@ func TestGlanceSaysWhyAReadingIsOld(t *testing.T) {
 		states []quota.State
 		want   string
 	}{
-		{nil, "额度查询未开启"},
-		{[]quota.State{check("relay_missing")}, "状态栏还没接到 Tokenbit"},
-		{[]quota.State{check("relay_stale")}, "等 Claude Code 的下一次回答"},
+		{nil, "未开启额度查询"},
+		{[]quota.State{check("relay_missing")}, "状态栏尚未接入 Tokenbit"},
+		{[]quota.State{check("relay_stale")}, "等待 Claude Code 的下一次回复"},
 	} {
 		v.Quota = tc.states
 		tt := ui.NewTesterWith(func() { Glance(v, "", func() {}) }, GlanceWidth, 200, ui.TesterOptions{Now: overviewNow})
@@ -102,7 +102,7 @@ func TestGlanceSaysWhyItIsEmpty(t *testing.T) {
 		trouble, want string
 	}{
 		{want: "正在读取本机用量…"},
-		{v: &Screen{Now: overviewNow}, want: "一天内没有额度读数"},
+		{v: &Screen{Now: overviewNow}, want: "24 小时内没有额度数据"},
 		{trouble: "无法更新", want: "无法更新"},
 	} {
 		tt := ui.NewTesterWith(func() { Glance(c.v, c.trouble, func() {}) }, GlanceWidth, 120, ui.TesterOptions{Now: overviewNow})

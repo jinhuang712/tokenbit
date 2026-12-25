@@ -2,7 +2,7 @@
   "name": "Tokenbit",
   "slug": "tokenbit",
   "identifier": "com.jinhuang.tokenbit",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "copyright": "© 2026 Jin Huang",
   "license": "MIT",
   "main": "./src",

@@ -275,7 +275,7 @@ func TestSubscriptionSaysWhatWasInferred(t *testing.T) {
 
 func TestOverviewStates(t *testing.T) {
 	v := &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Notice: "来源记录有 2 处缺口"}
-	if p := openOverview(t, v); !p.HasText("近 30 天没有用量记录") || !p.HasText("还没有额度读数") || !p.HasText("记录不完整") {
+	if p := openOverview(t, v); !p.HasText("近 30 天没有用量记录") || !p.HasText("暂无额度数据") || !p.HasText("记录不完整") {
 		t.Fatal(p.Texts())
 	}
 	v.Select.Subscription = "claude"
@@ -290,7 +290,7 @@ func TestOverviewStates(t *testing.T) {
 	if !p.HasText("可能用完") || !p.HasText("18:15") {
 		t.Fatal(p.Texts())
 	}
-	if err := p.Click("静音这次提醒"); err != nil {
+	if err := p.Click("本次不再提醒"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(p.muted, []string{"alert"}) {
@@ -313,7 +313,7 @@ func TestAWindowThatHasStartedAgainShowsNoShare(t *testing.T) {
 			if !p.HasText("已重置") || !p.HasText("—") || !p.HasText("3") || p.HasText("84") {
 				t.Error(sub, p.Texts())
 			}
-			if _, ok := p.AccessNamed("窗口 已重置，16 小时前读过"); !ok {
+			if _, ok := p.AccessNamed("窗口 已重置，16 小时前读取"); !ok {
 				t.Error("it is not read out", sub)
 			}
 		}

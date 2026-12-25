@@ -162,7 +162,7 @@ func TestALedgerWithUnnamedUsageStandsStill(t *testing.T) {
 		return v
 	}
 	w := openPage(t, page())
-	if !w.HasExactText("没写明账号") {
+	if !w.HasExactText("账号未知") {
 		t.Fatal("no row for the unnamed usage", w.Texts())
 	}
 	was := w.Image()

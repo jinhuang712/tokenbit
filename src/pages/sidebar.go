@@ -106,7 +106,7 @@ func pnConfigNav(v *Screen, sel Selection, nav func(Selection)) {
 	pnNav("settings", name, func() { nav(Selection{Page: "config"}) }, func() {
 		if n := len(v.Fresh); n > 0 && !name.on {
 			ui.Spacer()
-			pnSpot(pnSwitchOn, Say("新发现 ", "Found ")+Amount(int64(n), "份订阅", "plan")+Say("，额度查询还没打开", " without a quota check"))
+			pnSpot(pnSwitchOn, Say("发现 ", "Found ")+Amount(int64(n), "个新订阅", "plan")+Say("，尚未开启额度查询", " without a quota check"))
 		}
 	})
 }
@@ -154,7 +154,7 @@ func pnSubRow(it pnSubItem, sel Selection, nav func(Selection)) {
 		name.draw()
 		if it.risk {
 			ui.Spacer()
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(1), s.Background(pnWarn)).Label(Say("额度有风险", "Quota at risk")).Tooltip(Say("额度可能提前用完", "The quota may run out early"))
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(1), s.Background(pnWarn)).Label(Say("额度预警", "Quota at risk")).Tooltip(Say("额度可能提前用完", "The quota may run out early"))
 		}
 	})
 }

@@ -188,7 +188,7 @@ func (d *desk) watch(ctx context.Context, dir, home string) {
 	})
 	if err != nil && ctx.Err() == nil {
 		mygo.RunOnMain(func() {
-			d.failure.Set(pages.Say("无法更新本机索引，请检查目录或磁盘空间。", "The local index cannot be updated. Check its folder and the disk space."))
+			d.failure.Set(pages.Say("无法更新本地索引，请检查数据目录和磁盘空间。", "The local index cannot be updated. Check its folder and the disk space."))
 		})
 	}
 }

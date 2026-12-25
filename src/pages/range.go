@@ -46,7 +46,7 @@ func (v *Screen) chart() (first, last time.Time) {
 func (v *Screen) chartName() string {
 	first, last := v.chart()
 	if now := pnNow(v); !last.Equal(index.Midnight(now)) {
-		return dateText(first, now) + Say(" 到 ", " to ") + dateText(last, now)
+		return dateText(first, now) + Say(" 至 ", " to ") + dateText(last, now)
 	}
 	return fmt.Sprintf(Say("近 %d 天", "Last %d days"), daysBetween(first, last)+1)
 }

@@ -58,7 +58,7 @@ func glanceQuota(v *Screen) {
 	now := pnNow(v)
 	accounts := glanceAccounts(pnAccounts(v), now)
 	if len(accounts) == 0 {
-		glanceNote(Say("一天内没有额度读数", "No quota readings within a day"), pnMute)
+		glanceNote(Say("24 小时内没有额度数据", "No quota readings within a day"), pnMute)
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(glancePad), s.Gap(18)).Children(func() {
@@ -95,7 +95,7 @@ func whyOld(v *Screen, a pnAccount) configText {
 	if !a.old() {
 		return configText{}
 	}
-	why := configText{text: Say("额度查询未开启", "Quota checks are off")}
+	why := configText{text: Say("未开启额度查询", "Quota checks are off")}
 	for _, state := range v.Quota {
 		if !state.Enabled || state.Subscription != a.sub {
 			continue
@@ -195,9 +195,9 @@ func glanceUsed(v *Screen) {
 		})
 	}
 	pnText(Say("今天", "Today"), 12, pnMute)
-	figure("token", pnFigureText(v.Total, pnTotal(v.Total.Token)), "").Label(Say("今天的 Token", "Tokens today"))
+	figure("token", pnFigureText(v.Total, pnTotal(v.Total.Token)), "").Label(Say("今日 Token", "Tokens today"))
 	more, why := pnUnpriced(v.Total)
-	figure("price", pnMoney(v.Total.USD), more).Label(Say("今天的等价估值", "API value today")).Tooltip(why)
+	figure("price", pnMoney(v.Total.USD), more).Label(Say("今日等价估值", "API value today")).Tooltip(why)
 }
 
 // glanceOpen leads to the main window. It stays out of pnFocus, which counts

@@ -80,9 +80,9 @@ func (l tabLook) draw(name string, tap func()) {
 func pnEndFoot(v *Screen, end rangeEnd) {
 	r := v.at().timeRange
 	at := v.span()
-	name, text := Say("起点", "From"), at.from.Format(minuteLayout())
+	name, text := Say("开始时间", "From"), at.from.Format(minuteLayout())
 	if end == rangeUntil {
-		name, text = Say("终点", "Until"), Say("现在", "Now")
+		name, text = Say("结束时间", "Until"), Say("现在", "Now")
 		switch {
 		case r.running():
 		case at.clock(end) == minutesPerDay:

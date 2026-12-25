@@ -74,15 +74,15 @@ func pnLedgerDays(v *Screen, picked string) {
 	lines := ledgerLines(v.Ledger, days, picked)
 	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(14)).Children(func() {
 		pnPlotTitle(Say(v.cycleName()+"额度", "Quota used"), func() {
-			pnText(Say("用掉的比例", "share of each plan"), 12, pnMute).Style(s.NoWrap(true), s.Margin(0, 0, 0, -12))
+			pnText(Say("各订阅的使用比例", "share of each plan"), 12, pnMute).Style(s.NoWrap(true), s.Margin(0, 0, 0, -12))
 			pnLedgerLegend(v, lines, picked)
 		})
 		if len(lines) == 0 {
-			pnText(Say("还没有足够的额度读数，算不出用掉的比例", "Too few quota readings yet to work out the share used"), 13, pnMute)
+			pnText(Say("额度数据不足，暂时无法计算使用比例", "Too few quota readings yet to work out the share used"), 13, pnMute)
 			return
 		}
 		plot := linePlot{
-			days: days, lines: lines, about: v.cycleName() + Say("每个订阅用掉的比例", ": the share used of each plan"),
+			days: days, lines: lines, about: v.cycleName() + Say("各订阅的额度使用比例", ": the share used of each plan"),
 			label: func(v float64) string { return plainFigure(v) + "%" },
 		}
 		plot.show(func(day int) chartTip { return ledgerDayTip(v.Ledger, days[day]) })
@@ -189,7 +189,7 @@ func pnLedgerTable(v *Screen, picked string, pick func(sub string)) {
 			glyph("card", 15, pnIcon)
 			pnSpaceAside(7)
 			pnText(Say("订阅", "Plan"), 12, pnMute)
-		}, pnColumnName("price", Say("已用", "Used")), pnColumnName("cycle", Say("预估"+v.cycleName(), "Est. cycle")), pnColumnName("pie", Say("用掉", "Share used")), pnColumnName("calendar", Say("预估每周", "Est. week")))
+		}, pnColumnName("price", Say("已用", "Used")), pnColumnName("cycle", Say(v.cycleName()+"预估", "Est. cycle")), pnColumnName("pie", Say("使用比例", "Share used")), pnColumnName("calendar", Say("每周预估", "Est. week")))
 		if len(v.Ledger) == 0 {
 			pnSpace(10)
 			pnText(v.cycleName()+Say("没有用量", ": no usage"), 13, pnMute)
@@ -227,7 +227,7 @@ func pnLedgerGroup(e index.LedgerEntry, name func(account string) string) {
 			ledgerFigure(ledgerShare(e.Value.UsedShare), "", pnSub), ledgerFigure(ledgerWeek(e.Value), lowerMark(e.Value), pnSub),
 		)
 		for _, a := range accounts {
-			title := Say("没写明账号", "No account named")
+			title := Say("账号未知", "No account named")
 			if a.Account != "" {
 				title = name(a.Account)
 			}
@@ -345,7 +345,7 @@ func ledgerNames(v *Screen) func(sub, account string) string {
 // they rest on.
 func ledgerTip(e index.LedgerEntry, now time.Time, name func(account string) string) string {
 	v := e.Value
-	lines := []string{fmt.Sprintf(Say("账期 %s 到 %s", "Billing cycle: %s to %s"), v.From.Local().Format(dayLayout()), v.End.Add(-time.Second).Local().Format(dayLayout()))}
+	lines := []string{fmt.Sprintf(Say("账期 %s 至 %s", "Billing cycle: %s to %s"), v.From.Local().Format(dayLayout()), v.End.Add(-time.Second).Local().Format(dayLayout()))}
 	_, _, why := pnWorthUsed(v)
 	if why != "" {
 		lines = append(lines, why)
@@ -354,12 +354,12 @@ func ledgerTip(e index.LedgerEntry, now time.Time, name func(account string) str
 		lines = append(lines, pnInferredShare(asStats(v.Used))+Say("的请求按工具推断归属", " of the requests were assigned by their tool"))
 	}
 	if e.ByReadings && len(ledgerAccounts(e)) > 0 {
-		lines = append(lines, Say("请求没有写明账号，按当时的额度读数分到账号", "The requests name no account, so the quota readings of the time decide"))
+		lines = append(lines, Say("请求中没有账号信息，已根据当时的额度数据归入对应账号", "The requests name no account, so the quota readings of the time decide"))
 	}
 	if e.Paid != nil {
 		paid := Say("已付 ", "Paid ") + pnUSD(e.Paid)
 		if v.Used.Estimate != nil {
-			paid += fmt.Sprintf(Say("，已用是它的 %.1f 倍", ", used %.1f times as much"), *v.Used.Estimate / *e.Paid)
+			paid += fmt.Sprintf(Say("，已用为实付的 %.1f 倍", ", used %.1f times as much"), *v.Used.Estimate / *e.Paid)
 		}
 		lines = append(lines, paid)
 	}

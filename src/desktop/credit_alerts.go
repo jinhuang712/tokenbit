@@ -37,7 +37,7 @@ func creditHint(r index.Report, w meter.Window, now time.Time) string {
 			continue
 		}
 		if inventory := freshCodexCredits(r, state, now); inventory != nil {
-			return fmt.Sprintf(pages.Say(" 此账号有%s。", " This account has %s left."), pages.Amount(int64(inventory.Available), "次可用的额度重置机会", "quota reset"))
+			return fmt.Sprintf(pages.Say(" 该账号还有 %s。", " This account has %s left."), pages.Amount(int64(inventory.Available), "次额度重置机会可用", "quota reset"))
 		}
 	}
 	return ""
@@ -124,8 +124,8 @@ func (c creditAlertClaimer) claimExpiry(ctx context.Context, state quota.State, 
 	if err != nil || !ok {
 		return err
 	}
-	title := pages.SubscriptionName(state.Subscription) + " · " + pages.AccountName(state.Account, c.report.Aliases) + pages.Say(" 重置机会即将到期", ": a quota reset is about to expire")
-	body := fmt.Sprintf(pages.Say("有 %s将在 %s 到期。", "%s will expire on %s."), pages.Amount(int64(count), "次额度重置机会", "quota reset"), expiry.Local().Format(pages.Say("01月02日 15:04", "Jan 2 at 15:04")))
+	title := pages.SubscriptionName(state.Subscription) + " · " + pages.AccountName(state.Account, c.report.Aliases) + pages.Say(" 额度重置机会即将到期", ": a quota reset is about to expire")
+	body := fmt.Sprintf(pages.Say("%s将于 %s 到期。", "%s will expire on %s."), pages.Amount(int64(count), "次额度重置机会", "quota reset"), expiry.Local().Format(pages.Say("1 月 2 日 15:04", "Jan 2 at 15:04")))
 	c.post(key, title, body)
 	return nil
 }

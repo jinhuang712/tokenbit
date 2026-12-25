@@ -42,7 +42,7 @@ type modelTable struct {
 // usageTable holds what each model used in the range, under the sums of all.
 func usageTable(v *Screen) modelTable {
 	return modelTable{
-		rows: v.Models, sub: v.Select.Subscription, empty: Say("这段时间没有用量", "No usage in this range"),
+		rows: v.Models, sub: v.Select.Subscription, empty: Say("所选时间内没有用量", "No usage in this range"),
 		columns: []func(){pnColumnName("token", Say("Token", "Tokens")), pnColumnName("price", Say("等价估值", "API value")), pnColumnName("cache", Say("缓存命中", "Cache hits")), pnColumnName("output", Say("输出", "Output"))},
 		sums:    func() { pnModelSums(v.Total, len(v.Models)) },
 		cells: func(m index.ModelRow) []func() {
@@ -190,7 +190,7 @@ func modelTip(m index.ModelRow) string {
 	}
 	switch {
 	case m.Priced == 0:
-		lines = append(lines, Say("没有这个模型的价格", "This model has no price"))
+		lines = append(lines, Say("暂无该模型的价格", "This model has no price"))
 	case m.Priced < m.Count:
 		lines = append(lines, unpricedText(m.Count-m.Priced))
 	}
@@ -207,7 +207,7 @@ func (t modelTable) drawRest(rest []index.ModelRow) {
 	if t.rest != nil {
 		cells = t.rest(rest)
 	}
-	title := fmt.Sprintf(Say("另外 %d 个", "%d more"), len(rest))
+	title := fmt.Sprintf(Say("其余 %d 个", "%d more"), len(rest))
 	pnTap(pnRowGround(s.Transparent, func() { pnModelLine(t.height, t.moreName("chevron-down", title), cells...) }), t.more).
 		Label(title).Tooltip(strings.Join(names, "\n")).Style(pnHover(pnCard))
 }

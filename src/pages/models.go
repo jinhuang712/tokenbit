@@ -160,7 +160,7 @@ func pnSwatchName(tone s.Color, name string) ui.Element {
 func (t *chartTip) addModels(models []string, shades []modelShade, used func(string) int64) {
 	for i, model := range models {
 		if i == pnDayModelsShown && len(models) > i+1 {
-			t.more = fmt.Sprintf(Say("另外 %d 个", "%d more"), len(models)-i)
+			t.more = fmt.Sprintf(Say("其余 %d 个", "%d more"), len(models)-i)
 			return
 		}
 		t.rows = append(t.rows, tipRow{tone: toneOf(shades, model), name: model, value: pnTotal(used(model))})

@@ -77,12 +77,12 @@ func TestLedgerListsTheAccounts(t *testing.T) {
 	}
 	name := ledgerNames(v)
 	tip := ledgerTip(v.Ledger[1], overviewNow, func(id string) string { return name("claude", id) })
-	for _, want := range []string{"按当时的额度读数分到账号", "已付 $100.00，已用是它的 3.0 倍", "近 30 天"} {
+	for _, want := range []string{"根据当时的额度数据归入对应账号", "已付 $100.00，已用为实付的 3.0 倍", "近 30 天"} {
 		if !strings.Contains(tip, want) {
 			t.Errorf("%q is missing from %q", want, tip)
 		}
 	}
-	if tip := ledgerTip(v.Ledger[0], v.Ledger[0].Value.End, func(string) string { return "" }); !strings.Contains(tip, "由这一期的") || !strings.HasSuffix(tip, "多半用在别的电脑上") {
+	if tip := ledgerTip(v.Ledger[0], v.Ledger[0].Value.End, func(string) string { return "" }); !strings.Contains(tip, "根据本期的") || !strings.HasSuffix(tip, "可能主要用于其他电脑") {
 		t.Error(tip)
 	}
 }

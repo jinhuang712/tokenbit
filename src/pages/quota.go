@@ -71,8 +71,8 @@ func pnQuota(v *Screen, nav func(Selection), mute func(string)) {
 
 func pnNoQuota(nav func(Selection)) {
 	ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
-		pnText(Say("还没有额度读数", "No quota readings yet"), 13, pnMute)
-		pnLink(Say("到配置里开启自动查询", "Turn on the checks in Settings"), func() { nav(Selection{Page: "config"}) })
+		pnText(Say("暂无额度数据", "No quota readings yet"), 13, pnMute)
+		pnLink(Say("前往「配置」开启自动查询", "Turn on the checks in Settings"), func() { nav(Selection{Page: "config"}) })
 	})
 }
 
@@ -283,7 +283,7 @@ func pnMuteRisk(a Allowance, mute func(string)) {
 }
 
 func pnMuteButton(tap func()) {
-	mute := Say("静音这次提醒", "Mute this warning")
+	mute := Say("本次不再提醒", "Mute this warning")
 	pnTap(ui.Row(), tap).Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(pnRadius), pnHover(pnCard)).
 		Label(mute).Tooltip(mute).Children(func() { glyph("bell-off", 14, pnWarn) })
 }

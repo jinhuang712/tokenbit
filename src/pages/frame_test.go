@@ -46,7 +46,7 @@ func TestTheLogoLeavesRoomForTheButtonsOfAMac(t *testing.T) {
 }
 
 func TestTroubleStandsClearOfTheButtons(t *testing.T) {
-	const trouble = "无法更新本机索引"
+	const trouble = "无法更新本地索引"
 	w := openWindow(t)
 	for name, view := range map[string]*Screen{"with figures": w.gate.View.Peek(), "without": nil} {
 		tt := ui.NewTesterWith(func() {

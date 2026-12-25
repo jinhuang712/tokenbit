@@ -82,7 +82,7 @@ func pnHeaderNotes(v *Screen) {
 	switch {
 	case v.Select.Subscription != "" && t.Unbound > 0:
 		pnText(pnInferredShare(t)+Say("按工具推断", " inferred from the tool"), 12, pnMute).Style(pnFit).
-			Tooltip(Amount(t.Unbound, "次请求没有确认归属，按工具和连接算作 ", "request") + Say("", " without a confirmed plan, counted as ") + SubscriptionName(v.Select.Subscription))
+			Tooltip(Amount(t.Unbound, "次请求无法确认归属，已根据工具和连接方式归入 ", "request") + Say("", " without a confirmed plan, counted as ") + SubscriptionName(v.Select.Subscription))
 	case t.Attribution != nil && *t.Attribution > 0 && *t.Attribution < 1:
 		pnText(fmt.Sprintf(Say("已归属 %s", "%s assigned"), pnFrac(t.Attribution)), 12, pnMute).Style(pnFit).
 			Tooltip(fmt.Sprintf(Say("已归属 %s，未归属 %s Token", "%s tokens assigned to a plan, %s not"), pnCompact(t.Attributed), pnCompact(t.Unattributed)))

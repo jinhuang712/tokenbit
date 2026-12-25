@@ -109,9 +109,9 @@ func (w weekDays) top() int64 {
 func pnWeekDays(v *Screen) {
 	week := newWeekDays(v)
 	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(14)).Children(func() {
-		pnPlotTitle(Say("每日金额", "Daily value"), func() { pnWeekLegend(v, week) })
+		pnPlotTitle(Say("每日估值", "Daily value"), func() { pnWeekLegend(v, week) })
 		if week.top() == 0 {
-			pnText(Say("两周都没有可以计价的用量", "Neither week has usage with a price"), 13, pnMute)
+			pnText(Say("这两周没有可计价的用量", "Neither week has usage with a price"), 13, pnMute)
 			return
 		}
 		plot := weekPlot{week: week, open: v.Select.Week == 0}

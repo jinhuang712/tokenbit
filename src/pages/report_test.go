@@ -63,10 +63,10 @@ func TestReportSetsBothWeeksSideBySide(t *testing.T) {
 	}
 	want := []string{
 		"用量 1.0M 5.0M 5 倍", "  gpt-6.3-astra — 3.0M 新增", "  gemini-4-neon 100.0K 1.0M 10 倍", "  claude-fable-5-2 900.0K — −100%",
-		"金额 $100 $450+ 4 倍", "  ChatGPT $20 $300 15 倍", "  Claude $80 $150+ +88%",
+		"等价估值 $100 $450+ 4 倍", "  ChatGPT $20 $300 15 倍", "  Claude $80 $150+ +88%",
 		"平均速度 137 102 −26%", "  gpt-6.3-astra — 48 —", "  gemini-4-neon 170 153 −10%",
 		"每周额度 64% 98% +34", "  ChatGPT 64% 98% +34", "  Claude — 53% —",
-		"被限额挡住 6 次 1 次 −5",
+		"触发限额 6 次 1 次 −5",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -105,13 +105,13 @@ func TestReportWithoutAWeekBefore(t *testing.T) {
 	w.Models, w.Subscriptions, w.Days = w.Models[1:2], w.Subscriptions[:1], w.Days[2:]
 	w.Subscriptions[0].USD, w.Speed, w.Refusals = change(0, 450), index.Change{Now: new(48.4)}, index.Change{}
 	text := reportTester(t, v).Texts()
-	if !slices.Contains(text, "新增") || !slices.Contains(text, "上周此时") || slices.Contains(text, "被限额挡住") {
+	if !slices.Contains(text, "新增") || !slices.Contains(text, "上周同期") || slices.Contains(text, "触发限额") {
 		t.Fatal(text)
 	}
 	// Neither week has anything: the page says so instead of drawing zeros.
 	*v.Weekly = index.Weekly{}
 	v.Total, v.Select.Week = stats{}, 1
-	if text := reportTester(t, v).Texts(); !slices.Contains(text, "两周都没有可以计价的用量") || !slices.Contains(text, "前一周") {
+	if text := reportTester(t, v).Texts(); !slices.Contains(text, "这两周没有可计价的用量") || !slices.Contains(text, "前一周") {
 		t.Fatal(text)
 	}
 	v.Weekly = nil

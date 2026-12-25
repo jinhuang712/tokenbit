@@ -273,7 +273,7 @@ func (d *loop) notifyWindowAlerts(ctx context.Context, now time.Time) error {
 
 func (d *loop) postWindowNotification(ctx context.Context, w meter.Window, now time.Time) {
 	title := pages.SubscriptionName(w.Subscription) + " · " + pages.AccountName(w.Account, d.report.Aliases) + pages.Say(" 额度可能提前用完", ": quota may run out early")
-	body := fmt.Sprintf(pages.Say("预计 %s 耗尽，%s 重置，可能有 %d 分钟空档。", "It may run out at %s and resets at %s, which leaves %d min without quota."), w.Exhaust.Local().Format("15:04"), w.Reset.Local().Format("15:04"), w.GapSeconds/secondsPerMinute)
+	body := fmt.Sprintf(pages.Say("预计 %s 用完，%s 重置，期间约有 %d 分钟没有可用额度。", "It may run out at %s and resets at %s, which leaves %d min without quota."), w.Exhaust.Local().Format("15:04"), w.Reset.Local().Format("15:04"), w.GapSeconds/secondsPerMinute)
 	body += creditHint(d.report, w, now)
 	mygo.RunOnMain(func() {
 		if ctx.Err() == nil {
@@ -301,7 +301,7 @@ func (d *loop) emitScreen(q index.Request) {
 	v := pages.NewScreen(d.sel, d.report, q.Now)
 	v.Fresh = slices.Clone(d.fresh)
 	if d.quotaFailed {
-		v.Broken = pages.Say("额度查询已暂停，请检查本地存储后重新打开应用。", "Quota checks are paused. Check the local storage, then open the app again.")
+		v.Broken = pages.Say("额度查询已暂停，请检查数据目录和磁盘空间，然后重新启动 Tokenbit。", "Quota checks are paused. Check the local storage, then open the app again.")
 		v.Notice = v.Broken
 	}
 	if d.sel.Page == "config" {
@@ -332,7 +332,7 @@ func (d *loop) configure(v *pages.Screen) {
 		sendNonBlocking(d.acts, func() bool {
 			d.unsaved = ""
 			if meter.SaveNotices(d.dir, change) != nil {
-				d.unsaved = pages.Say("没有保存，请检查 Tokenbit 的设置文件", "Not saved. Check the settings file of Tokenbit.")
+				d.unsaved = pages.Say("保存失败，请检查 Tokenbit 的设置文件", "Not saved. Check the settings file of Tokenbit.")
 			}
 			return true
 		})
@@ -345,7 +345,7 @@ func (d *loop) configure(v *pages.Screen) {
 		sendNonBlocking(d.acts, func() bool {
 			d.unsaved = ""
 			if d.login.set(on) != nil {
-				d.unsaved = pages.Say("没有改成，请到系统设置的“登录项”里更改", "Not changed. Change it in System Settings, under Login Items.")
+				d.unsaved = pages.Say("修改失败，请在系统设置的「登录项」中更改", "Not changed. Change it in System Settings, under Login Items.")
 			}
 			return true
 		})

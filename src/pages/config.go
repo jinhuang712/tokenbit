@@ -37,7 +37,7 @@ func pnConfig(v *Screen) {
 		configLine{
 			height: pnBarHeight,
 			name:   func() { configHead("card", Say("订阅", "Plan")) },
-			middle: func() { configHead("calendar", Say("账单日", "Billing day")) },
+			middle: func() { configHead("calendar", Say("扣费日", "Billing day")) },
 			how: func() {
 				configHead("sync", Say("自动查询额度", "Automatic quota checks")).Style(s.Margin(0, -pnConfigSwitch, 0, 0))
 			},
@@ -48,7 +48,7 @@ func pnConfig(v *Screen) {
 			quotaSwitchRow(v, one).draw()
 		}
 		if len(switches) == 0 {
-			pnText(Say("这台电脑上还没有发现订阅", "No plan found on this computer yet"), 13.5, pnMute)
+			pnText(Say("本机暂未发现任何订阅", "No plan found on this computer yet"), 13.5, pnMute)
 		}
 		configSection("bell", Say("通知", "Notifications"), noticeRows(v))
 		configSection("power", Say("启动", "Startup"), loginRows(v))
@@ -153,7 +153,7 @@ func (r configRow) draw() {
 			}
 			if r.fresh {
 				pnSpaceAside(9)
-				pnSpot(pnSwitchOn, Say("新发现，额度查询还没打开", "New, its quota check is off"))
+				pnSpot(pnSwitchOn, Say("新发现的订阅，尚未开启额度查询", "New, its quota check is off"))
 			}
 		},
 		middle: r.middle.draw,
@@ -235,8 +235,8 @@ func quotaSwitchRow(v *Screen, one QuotaSwitch) configRow {
 // signsText says what a subscription was found by.
 func signsText(signs []string) string {
 	names := map[string]string{
-		"recorded": Say("你登记过", "your own record"), "quota_check": Say("额度查询开着", "its quota check"),
-		"quota_reading": Say("本机有额度读数", "quota readings"), "usage": Say("近期有用量", "recent usage"),
+		"recorded": Say("已手动登记", "your own record"), "quota_check": Say("已开启额度查询", "its quota check"),
+		"quota_reading": Say("本机有额度数据", "quota readings"), "usage": Say("近期有用量", "recent usage"),
 	}
 	var why []string
 	for _, sign := range signs {
@@ -250,10 +250,10 @@ func signsText(signs []string) string {
 
 func billingText(v *Screen, sub string) configText {
 	day := v.Settings.BillingDays[sub]
-	out := configText{text: fmt.Sprintf(Say("每月 %d 日", "Day %d"), day), tip: Say("账期从这一天开始", "A billing cycle starts on this day of the month")}
+	out := configText{text: fmt.Sprintf(Say("每月 %d 日", "Day %d"), day), tip: Say("每个账期从这一天开始", "A billing cycle starts on this day of the month")}
 	if day == 0 {
 		day = max(1, v.Settings.BillingDays["default"])
-		out = configText{text: fmt.Sprintf(Say("默认 %d 日", "Day %d by default"), day), tip: Say("还没有登记账单日\n告诉 Agent 哪天扣款，由它登记", "No billing day is on record\nTell your agent which day you are charged, and it records the day")}
+		out = configText{text: fmt.Sprintf(Say("默认 %d 日", "Day %d by default"), day), tip: Say("尚未登记扣费日\n可以将每月的扣费日告诉 Agent，由它登记", "No billing day is on record\nTell your agent which day you are charged, and it records the day")}
 	}
 	var own []string
 	for key, day := range v.Settings.BillingDays {
@@ -287,9 +287,9 @@ func quotaHow(one QuotaSwitch, now time.Time) configText {
 	case "relay_missing":
 		out.tip = joinLines(quotaWayTip(state.Source), out.tip)
 	case "account_mismatch", "account_changed":
-		out.tip = joinLines(Say("关掉再打开，就改查现在登录的账号", "Turn it off and on again to check the account that is signed in now"), out.tip)
+		out.tip = joinLines(Say("关闭后重新开启，即可查询当前登录的账号", "Turn it off and on again to check the account that is signed in now"), out.tip)
 	case "credential_changed":
-		out.tip = joinLines(Say("关掉再打开，就改用新的密钥，旧密钥的读数会清掉", "Turn it off and on again to use the new key, which clears the readings of the old one"), out.tip)
+		out.tip = joinLines(Say("关闭后重新开启，即可使用新密钥，旧密钥的额度数据将被清除", "Turn it off and on again to use the new key, which clears the readings of the old one"), out.tip)
 	}
 	return out
 }
@@ -311,14 +311,14 @@ func quotaTimes(state quota.State, now time.Time) string {
 		read = state.LocalAsOf
 	}
 	if !read.IsZero() {
-		lines = append(lines, Say("上次读到 ", "Last read ")+pnStamp(read, now))
+		lines = append(lines, Say("上次读取 ", "Last read ")+pnStamp(read, now))
 	}
 	next := state.Next
 	if state.RetryAt.After(next) {
 		next = state.RetryAt
 	}
 	if next.After(now) {
-		lines = append(lines, fmt.Sprintf(Say("%s 再查", "Next check %s"), pnStamp(next, now)))
+		lines = append(lines, fmt.Sprintf(Say("下次查询 %s", "Next check %s"), pnStamp(next, now)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -338,10 +338,10 @@ func noticeRows(v *Screen) []configRow {
 	}
 	now := v.Settings.Notices()
 	rows := []configRow{
-		row("hourglass", Say("额度可能提前用完", "Quota at risk"), configText{text: Say("全部订阅", "All plans")}, configText{text: Say("预计在重置前耗尽时", "When it may run out before its reset")}, now.RunOut, func(n *meter.Notices) { n.RunOut = !now.RunOut }),
+		row("hourglass", Say("额度可能提前用完", "Quota at risk"), configText{text: Say("全部订阅", "All plans")}, configText{text: Say("预计在重置前用完时", "When it may run out before its reset")}, now.RunOut, func(n *meter.Notices) { n.RunOut = !now.RunOut }),
 	}
 	if slices.ContainsFunc(v.Found, func(f index.Found) bool { return f.Subscription == "chatgpt" }) { // no other has them
-		rows = append(rows, row("cycle", Say("重置机会快到期", "Quota reset expiring"), configText{text: "ChatGPT"}, configText{text: Say("到期前 24 小时", "24 hours before it expires"), tip: creditsTip(v)}, now.Credits, func(n *meter.Notices) { n.Credits = !now.Credits }))
+		rows = append(rows, row("cycle", Say("重置机会即将到期", "Quota reset expiring"), configText{text: "ChatGPT"}, configText{text: Say("到期前 24 小时", "24 hours before it expires"), tip: creditsTip(v)}, now.Credits, func(n *meter.Notices) { n.Credits = !now.Credits }))
 	}
 	return rows
 }
@@ -353,7 +353,7 @@ func loginRows(v *Screen) []configRow {
 	}
 	return []configRow{{
 		mark: func() { glyph("menu-bar", pnConfigLogo, pnIconLit) }, name: Say("登录时自动启动", "Open at login"),
-		how: configText{text: Say("只出现在菜单栏", "Shows in the menu bar only")}, on: v.AtLogin,
+		how: configText{text: Say("仅显示在菜单栏", "Shows in the menu bar only")}, on: v.AtLogin,
 		flip: func() { v.SetAtLogin(!v.AtLogin) },
 	}}
 }
@@ -362,19 +362,19 @@ func loginRows(v *Screen) []configRow {
 func creditsTip(v *Screen) string {
 	i := slices.IndexFunc(v.Quota, func(state quota.State) bool { return state.Client == "codex" && state.Enabled })
 	if i < 0 {
-		return Say("先打开 ChatGPT 的自动查询，才知道有几次机会", "Turn on the checks of ChatGPT to learn how many resets are left")
+		return Say("开启 ChatGPT 的自动查询后，才能获取剩余次数", "Turn on the checks of ChatGPT to learn how many resets are left")
 	}
 	inv := v.Quota[i].Inventory
 	if inv == nil {
-		return Say("Codex 还没有报告重置机会", "Codex has not reported any resets yet")
+		return Say("Codex 尚未提供重置机会的信息", "Codex has not reported any resets yet")
 	}
 	left := Amount(int64(inv.Available), "次重置机会", "reset")
-	tip := fmt.Sprintf(Say("还有 %s", "%s left"), left)
+	tip := fmt.Sprintf(Say("剩余 %s", "%s left"), left)
 	if !inv.Fresh(pnNow(v)) {
-		tip = fmt.Sprintf(Say("%s 读到 %s", "Read %s: %s left"), pnStamp(inv.AsOf, pnNow(v)), left)
+		tip = fmt.Sprintf(Say("截至 %s，剩余 %s", "Read %s: %s left"), pnStamp(inv.AsOf, pnNow(v)), left)
 	}
 	if len(inv.Expiries) > 0 {
-		tip += "\n" + fmt.Sprintf(Say("最近一次 %s 到期", "The next one expires %s"), inv.Expiries[0].Local().Format(minuteLayout()))
+		tip += "\n" + fmt.Sprintf(Say("最早一次将于 %s 到期", "The next one expires %s"), inv.Expiries[0].Local().Format(minuteLayout()))
 	}
 	return tip
 }

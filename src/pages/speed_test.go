@@ -110,12 +110,12 @@ func TestSpeedViewPicksAndTells(t *testing.T) {
 	if tip := speedDayTip(v.ModelDays[28].At, lines, 28).text(); !strings.HasPrefix(tip, "12/21\ngemini-4-hydrogen  140\nclaude-fable-5-2  130\n") {
 		t.Fatal(tip)
 	}
-	if tip := speedDayTip(v.ModelDays[0].At, lines, 0).text(); tip != "11/23  没有可以计时的回复" {
+	if tip := speedDayTip(v.ModelDays[0].At, lines, 0).text(); tip != "11/23  没有可计时的回复" {
 		t.Fatal(tip)
 	}
 	m := v.Models[0]
 	m.Writing.LeftOut = 3
-	if tip := speedTip(m); tip != "20 次回复，输出 9,000 Token，用时 1 分 30 秒\n每小时的回复太少，没有按小时比较\n3 次回复的计时与平时相差 4 倍以上，没有计入\n10% 的输出没有计入，多数缺少开始时间" {
+	if tip := speedTip(m); tip != "20 次回复，输出 9,000 Token，用时 1 分 30 秒\n每小时的回复较少，未按小时统计\n3 次回复的计时与平时相差 4 倍以上，未计入\n10% 的输出未计入，主要原因是缺少开始时间" {
 		t.Fatal(tip)
 	}
 	if got := pnLength(90 * time.Minute); got != "1 小时 30 分" {
