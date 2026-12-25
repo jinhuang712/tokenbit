@@ -48,8 +48,8 @@ The pictures show sample data of a developer who does not exist. The interface s
 
 | | |
 |---|---|
-| Memory | about 90 MB on a Mac once the window is closed, about 170 MB on Windows with the window open |
-| Processor | about 0.2% of one core while your tools rest |
+| Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
+| Processor | less than 1% of one core while your tools rest |
 | Tokens and value | seconds after the tool writes its log |
 | Quota | about every four minutes with its check on, and every minute when less than 10% is left or the reset is near |
 | Quota of Claude | within half a minute after Claude Code tells it, which it does only while you use it |
