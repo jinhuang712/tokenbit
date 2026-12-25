@@ -4,7 +4,7 @@
 
 # Tokenbit
 
-**See what your AI plans have left, and what you used.**
+**A light AI usage monitor, written in pure Go.**
 
 [![CI](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml/badge.svg)](https://github.com/jinhuang712/tokenbit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/jinhuang712/tokenbit?include_prereleases&label=release&color=56677f)](https://github.com/jinhuang712/tokenbit/releases)
@@ -13,13 +13,30 @@
 
 [Website](https://project.huangjin.online/tokenbit/) · [Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [中文](README_CN.md)
 
+| Pure Go, with [MyGo](https://github.com/egoist/mygo) | Under 100 MB | Under 1% | 14 MB |
+|:---:|:---:|:---:|:---:|
+| no cgo, no browser inside | of memory in the menu bar | of one core while your tools rest | to download |
+
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/tour-en.gif" alt="A tour of the window: the overview, the models, their speed, the billing cycles, the report, the settings and the page of one plan" width="900"></picture>
 
 </div>
 
 Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own. Your coding agent can read the same figures, so you can also [just ask it](#ask-your-agent).
 
-Tokenbit is written in **pure Go**, with [MyGo](https://github.com/egoist/mygo) for the interface. MyGo draws the window itself, so it is one program, without cgo and without a browser inside.
+## Light, and up to date
+
+Tokenbit is written in **pure Go**, without cgo. [MyGo](https://github.com/egoist/mygo) draws the interface itself, so there is no browser inside.
+
+| | |
+|---|---|
+| Download | 14 MB for a Mac, 8 MB for Windows |
+| Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
+| Processor | less than 1% of one core on a Mac while your tools rest |
+| Tokens and value | seconds after the tool writes its log |
+| Quota | about every four minutes with its check on, and every minute when less than 10% is left or the reset is near |
+| Quota of Claude | within half a minute after Claude Code tells it, which it does only while you use it |
+
+Measured with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
 
 ## What it shows
 
@@ -43,18 +60,6 @@ On a Mac, the same quotas are one click away in the menu bar.
 </div>
 
 The pictures show sample data of a developer who does not exist. The interface speaks English and Chinese, and follows the language of your system.
-
-## Light, and up to date
-
-| | |
-|---|---|
-| Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
-| Processor | less than 1% of one core while your tools rest |
-| Tokens and value | seconds after the tool writes its log |
-| Quota | about every four minutes with its check on, and every minute when less than 10% is left or the reset is near |
-| Quota of Claude | within half a minute after Claude Code tells it, which it does only while you use it |
-
-Measured with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
 
 ## Install
 
