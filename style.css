@@ -101,7 +101,7 @@ section > .lead + * { margin-top: 30px; }
 .fresh { grid-template-columns: 20fr 45fr auto; margin-top: 34px; }
 .fresh li:not(:last-child)::before { left: 28px; background: #c3ccd8; transition: none; }
 .fresh li { align-content: start; }
-.fresh + .hints { margin-top: 34px; }
+.once + .hints { margin-top: 0; }
 .warn:has(.full) .track li:first-child::before { transform: scaleX(0); transition: none; }
 
 /* Five tools run into Tokenbit, and it answers in three places. */
