@@ -19,7 +19,7 @@
 
 Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own. Your coding agent can read the same figures, so you can also [just ask it](#ask-your-agent).
 
-Tokenbit is written in **pure Go** with [MyGo](https://github.com/egoist/mygo): native controls in one program, without cgo and without a web view.
+Tokenbit is written in **pure Go**, with [MyGo](https://github.com/egoist/mygo) for the interface. MyGo draws the window itself, so it is one program, without cgo and without a browser inside.
 
 ## What it shows
 

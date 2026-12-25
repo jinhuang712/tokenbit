@@ -19,7 +19,7 @@
 
 Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 都会在本机记下自己的用量。Tokenbit 读这些日志，放进一个窗口：额度还剩多少，用了多少 Token，按 API 价格值多少钱，每个模型输出有多快。它不改动这些工具，也不需要注册账号。你的 Agent 能读到同样的数字，所以也可以[直接问它](#直接问你的-agent)。
 
-Tokenbit 用**纯 Go** 和 [MyGo](https://github.com/egoist/mygo) 写成：原生控件，单个程序，不用 cgo，也没有网页视图。
+Tokenbit 用**纯 Go** 写成，界面用 [MyGo](https://github.com/egoist/mygo)。窗口由 MyGo 直接绘制，所以只有一个程序，不用 cgo，也没有内嵌浏览器。
 
 ## 能看到什么
 
