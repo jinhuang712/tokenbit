@@ -7,43 +7,41 @@ import (
 	"time"
 )
 
-// DaysShown is how many days a chart of days covers, at the least.
-const DaysShown = 30
+// hourlyDays is how many days a range has at the most for its charts to show
+// hours.
+const hourlyDays = 2
 
-// chartDays are the first and the last day of the chart beside the figures of
-// a range. It ends today while the range is recent, so that the range stands
-// among the days around it, and moves back to an older one.
-func chartDays(f Filter, now time.Time) (first, last time.Time) {
-	last = localDay(now)
-	first = last.AddDate(0, 0, 1-DaysShown)
-	if f.From == nil || !f.From.Before(first) {
-		return first, last
+// hourly reports a range whose charts show hours. Two days have 47 or 49 of
+// them when the clock changes. A range that counts back from now begins on a
+// whole second, so a part of one more is not too long.
+func hourly(from, until time.Time) bool {
+	longest := from.AddDate(0, 0, hourlyDays)
+	if even := from.Add(hourlyDays * hoursPerDay * time.Hour); even.After(longest) {
+		longest = even
 	}
-	if f.Until != nil && f.Until.Before(now) {
-		last = localDay(f.Until.Add(-time.Nanosecond))
-	}
-	if first = last.AddDate(0, 0, 1-DaysShown); f.From.Before(first) {
-		first = localDay(*f.From)
-	}
-	return first, last
+	return until.Sub(longest) < time.Second
 }
 
-// chartFilter asks for the days of the chart instead of the range.
-func (r *Report) chartFilter() Filter {
+// chartFilter is the range of the charts alone. It is the one of the figures,
+// but for today, whose chart goes back into yesterday.
+func (r *Report) chartFilter(q Request) Filter {
 	f := r.Filter
-	until := r.ChartTo.AddDate(0, 0, 1)
-	f.From, f.Until = &r.ChartFrom, &until
+	if !q.TodayChart || !r.Hourly || f.From == nil {
+		return f
+	}
+	start := ChartStart(*f.From, q.Now.Local())
+	f.From = &start
 	return f
 }
 
 // modelDays sums the tokens of each model by quarter hour, which the reader
-// joins into the days of its own clock.
-func (r *Report) modelDays(ctx context.Context, tx *sql.Tx) error {
-	clause, args := r.chartFilter().clause()
+// joins into the hours or days of its own clock.
+func (r *Report) modelDays(ctx context.Context, tx *sql.Tx, q Request) error {
+	clause, args := r.chartFilter(q).clause()
 	var b strings.Builder
 	b.WriteString("SELECT stamp/900000*900000 AS bucket,model,sum(total) FROM ledger")
 	b.WriteString(clause)
-	b.WriteString(" AND measured GROUP BY bucket,model HAVING sum(total)>0 ORDER BY bucket,model")
+	b.WriteString(" GROUP BY bucket,model HAVING sum(total)>0 ORDER BY bucket,model")
 	rows, err := tx.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return err
@@ -61,8 +59,47 @@ func (r *Report) modelDays(ctx context.Context, tx *sql.Tx) error {
 	return rows.Err()
 }
 
-// allDays reads every day on record, for the charts and for the calendar that
-// a range is picked from.
+// rangeUsage reads the range of the charts alone, to its very ends, so that a
+// chart adds up to the figures beside it. Those of a subscription also have
+// their requests, output and cache reads.
+func (r *Report) rangeUsage(ctx context.Context, tx *sql.Tx, q Request) (err error) {
+	f := r.chartFilter(q)
+	if f.hasSubscriptionFilter() {
+		r.Usage, err = usageTrend(ctx, tx, f)
+	} else {
+		r.Usage, err = trend(ctx, tx, f)
+	}
+	return err
+}
+
+// usageTrend counts as the totals do, by quarter hour and client.
+func usageTrend(ctx context.Context, tx *sql.Tx, f Filter) ([]Group, error) {
+	clause, args := f.clause()
+	var b strings.Builder
+	b.WriteString(`SELECT stamp/900000*900000 AS bucket,coalesce(client,'') AS tool,
+ sum(measured),sum(total),sum(output),sum(cached*comparable),sum(input*comparable) FROM ledger`)
+	b.WriteString(clause)
+	b.WriteString(" GROUP BY bucket,tool HAVING sum(measured)>0 OR sum(total)!=0 ORDER BY bucket,tool")
+	rows, err := tx.QueryContext(ctx, b.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Group
+	for rows.Next() {
+		var g Group
+		var stamp int64
+		if err := rows.Scan(&stamp, &g.Client, &g.Count, &g.Total, &g.Output, &g.Cached, &g.Denominator); err != nil {
+			return nil, err
+		}
+		g.Last = time.UnixMilli(stamp).UTC()
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// allDays reads every day on record, for the activity and for the calendar
+// that a range is picked from.
 func (r *Report) allDays(ctx context.Context, tx *sql.Tx) (err error) {
 	f := r.Filter
 	f.Group, f.From, f.Until = "hour", nil, nil

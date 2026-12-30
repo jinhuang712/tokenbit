@@ -50,10 +50,10 @@ func parseTime(raw string, now time.Time) (time.Time, error) {
 	case "today":
 		return index.Midnight(now), nil
 	case "yesterday":
-		return index.Midnight(now).AddDate(0, 0, -1), nil
+		return index.MidnightAfter(now, -1), nil
 	}
-	if t, err := time.ParseInLocation(time.DateOnly, raw, now.Location()); err == nil {
-		return t, nil
+	if d, err := time.Parse(time.DateOnly, raw); err == nil {
+		return index.Midnight(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, now.Location())), nil
 	}
 	return time.Parse(time.RFC3339Nano, raw)
 }

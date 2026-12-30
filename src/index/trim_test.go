@@ -25,7 +25,7 @@ func sessions(t *testing.T) *Store {
 	var events []meter.Event
 	for i, tokens := range []int64{30, 500, 20} {
 		e := event(string(rune('a'+i)), tokens, 1)
-		e.Session = "s" + e.ID
+		e.Session, e.Connection = "s"+e.ID, "default"
 		e.At = instant.Add(time.Duration(i) * time.Hour)
 		events = append(events, e)
 	}

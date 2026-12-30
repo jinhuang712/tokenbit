@@ -48,7 +48,7 @@ func command(ctx context.Context, name string, args ...string) (*exec.Cmd, func(
 }
 
 func lookupQuotaBinary(home, name string) (string, []string, error) {
-	if name != "agy" && name != "codex" {
+	if name != "agy" && name != "codex" && name != "claude" {
 		return "", nil, exec.ErrNotFound
 	}
 	dirs := append(filepath.SplitList(os.Getenv("PATH")), "/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local", "bin"))

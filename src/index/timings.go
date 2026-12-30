@@ -19,7 +19,7 @@ func requestTimingTurn(e meter.Event) (string, bool) {
 	switch {
 	case e.Client == "codex" && e.Turn != "":
 		return turnKey(e.Session, e.Turn), true
-	case e.Client == "opencode" && e.ElapsedMS > 0:
+	case (e.Client == "opencode" || meter.ValidExtClient(e.Client)) && e.ElapsedMS > 0:
 		return "", true
 	default:
 		return "", false
@@ -79,8 +79,9 @@ func (w *writer) recordMessageTimes(ch change) error {
 }
 
 // storeOutputTime keeps how long a reply was being written beside its charge.
+// Rows of one reply that were read apart can turn out to lie days apart, too.
 func (w *writer) storeOutputTime(file string, e meter.Event) error {
-	if e.OutputMS <= 0 {
+	if e.OutputMS <= 0 || e.OutputMS > maxEventMillis {
 		return nil
 	}
 	if w.insertOutput == nil {

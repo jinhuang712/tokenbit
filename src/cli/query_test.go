@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,10 +17,13 @@ import (
 
 func TestParse(t *testing.T) {
 	now := time.Date(2026, 1, 5, 12, 0, 0, 0, time.Local)
-	for _, cmd := range []string{"economics --cycle -1", "economics --client codex", "economics --from 2026-02-01", "economics --cycle 1 --from 2026-01-02 --until 2026-01-03", "economics --from 2026-01-02T11:22:33.00005Z --until 2026-01-04", "economics --go-model glm-5.3", "economics --go-plan go --go-model nope --account personal", "usage --until 2026-01-05 --from 2026-01-06", "windows --session xx", "activity --group-by fake", "usage --client not-a-client", "report --week -1", "status --refresh", "usage --from 2025-02-29", "usage --limit -1", "usage --sort name", "models --limit 5"} {
+	for _, cmd := range []string{"economics --billing-cycle -1", "economics --client codex", "economics --from 2026-02-01", "economics --billing-cycle 1 --from 2026-01-02 --until 2026-01-03", "economics --billing-cycle 0 --from 2026-01-02 --until 2026-01-03", "economics --from 2026-01-02T11:22:33.00005Z --until 2026-01-04", "economics --go-model glm-5.3", "economics --go-plan go --go-model nope --account personal", "usage --until 2026-01-05 --from 2026-01-06", "windows --session xx", "activity --group-by fake", "usage --client not-a-client", "report --week -1", "status --refresh", "usage --from 2025-02-29", "usage --limit -1", "usage --sort name", "models --limit 5"} {
 		if _, err := parse(strings.Fields(cmd), now); err == nil {
 			t.Errorf("accepted %s", cmd)
 		}
+	}
+	if q, err := parse([]string{"economics", "--billing-cycle", "120"}, now); err != nil || q.BillingCycle != index.MaxBillingCycleOffset {
+		t.Error(q.BillingCycle, err)
 	}
 	r, err := parse([]string{"report", "--json"}, now)
 	if err != nil || !r.From.Equal(index.Midnight(now)) || !r.Until.Equal(now) {
@@ -142,6 +146,25 @@ func TestOfflineProcess(t *testing.T) {
 		t.Fatal(screen.Total)
 	}
 }
+
+// The clients of adapters are asked for like any other, installed or not.
+func TestClientFilterTakesExtensions(t *testing.T) {
+	now := time.Now()
+	for _, command := range []string{"usage", "activity", "models", "report", "windows"} {
+		for client, want := range map[string]bool{
+			"ext.acme.app": true, "claude": true, "antigravity-cli": true,
+			"bogus": false, "ext.acme": false, "ext.acme.app.x": false, "ext.acme:app": false, "ext.Acme.app": false,
+		} {
+			q, err := parse([]string{command, "--client", client}, now)
+			if (err == nil) != want || want && q.Client != client {
+				t.Errorf("%s --client %s: %v", command, client, err)
+			}
+			if why, ok := errors.AsType[cliArgError](err); err != nil && (!ok || why.reason != "unknown client") {
+				t.Errorf("%s --client %s says %+v", command, client, why)
+			}
+		}
+	}
+}
 func TestLocalMidnightVsUTC(t *testing.T) {
 	zone := time.FixedZone("UTC+05:30", 19800)
 	start := time.Date(2026, 2, 2, 0, 0, 0, 0, zone)
@@ -174,5 +197,47 @@ func TestDesktopAndAgentFilters(t *testing.T) {
 	w, err := parse([]string{"windows", "--account", "A"}, now)
 	if err != nil || w.Account != "A" {
 		t.Fatal(w, err)
+	}
+}
+
+// In Chile some days begin at one. A typed date means that hour, so that what
+// was paid on the billing day belongs to the cycle that begins with it.
+func TestDatesOfDaysWithoutAMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Local
+	time.Local = zone
+	defer func() { time.Local = old }()
+	begins := time.Date(2025, 9, 7, 1, 0, 0, 0, zone)
+	for raw, now := range map[string]time.Time{"today": begins.Add(9 * time.Hour), "yesterday": begins.Add(33 * time.Hour), "2025-09-07": begins.Add(300 * time.Hour)} {
+		if got, err := parseTimeBound(raw, "usage", now); err != nil || !got.Equal(begins) {
+			t.Error(raw, got, err)
+		}
+	}
+	dir := t.TempDir()
+	runSettings(t, dir, []settingStep{
+		{"billing set --subscription claude --day 7", `"after":{"claude":7}`},
+		{"payment add --subscription claude --at 2025-09-07 --usd 200", `"usd":200`},
+	})
+	db, err := index.Open(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := db.Observe(ctx, nil, nil, nil, stop); ctx.Err() == nil {
+		t.Fatal(err)
+	}
+	for cycle, paid := range []float64{200, 0} {
+		r, err := db.Query(t.Context(), index.Request{Command: "economics", Now: begins.AddDate(0, 0, 13), BillingCycle: cycle, Subscription: "claude"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Paid; (got == nil) != (paid == 0) || got != nil && *got != paid {
+			t.Errorf("%d cycles back, from %v: %+v", cycle, r.Filter.From, r.Payments)
+		}
 	}
 }

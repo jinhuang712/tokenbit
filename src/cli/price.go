@@ -23,22 +23,23 @@ const (
 
 // pricePerMillion is a price as people read it, in dollars per million tokens.
 type pricePerMillion struct {
-	Model  string     `json:"model"`
-	Above  int64      `json:"above_input_tokens,omitempty"`
-	From   *time.Time `json:"from,omitempty"`
-	Until  *time.Time `json:"until,omitempty"`
-	Input  float64    `json:"input"`
-	Output float64    `json:"output"`
-	Read   *float64   `json:"cache_read"`
-	Write  *float64   `json:"cache_write"`
-	Hour   *float64   `json:"cache_write_1h"`
+	Model    string     `json:"model"`
+	Provider string     `json:"provider,omitempty"` // the only one that the price is for
+	Above    int64      `json:"above_input_tokens,omitempty"`
+	From     *time.Time `json:"from,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+	Input    float64    `json:"input"`
+	Output   float64    `json:"output"`
+	Read     *float64   `json:"cache_read"`
+	Write    *float64   `json:"cache_write"`
+	Hour     *float64   `json:"cache_write_1h"`
 }
 
 func asPerMillion(prices []meter.Price) []pricePerMillion {
 	out := make([]pricePerMillion, 0, len(prices))
 	for _, v := range prices {
 		one := pricePerMillion{
-			Model: v.Model, Above: v.Above, Input: float64(v.Input) / priceUnit, Output: float64(v.Output) / priceUnit,
+			Model: v.Model, Provider: v.Provider, Above: v.Above, Input: float64(v.Input) / priceUnit, Output: float64(v.Output) / priceUnit,
 			Read: knownPrice(v.Read), Write: knownPrice(v.Write), Hour: knownPrice(v.Hour),
 		}
 		if !v.From.IsZero() {
@@ -59,7 +60,7 @@ func knownPrice(n int64) *float64 {
 }
 
 type priceFlags struct {
-	model, from, until               string
+	model, provider, from, until     string
 	input, output, read, write, hour string
 	above                            int64
 }
@@ -94,6 +95,9 @@ func parsePriceFlags(action string, args []string) (priceFlags, error) {
 	if raw.model == "" && action != "list" {
 		return raw, priceError("--model is required")
 	}
+	if meter.Label(raw.provider) != raw.provider {
+		return raw, priceError("--provider is a name as in the routes of discover")
+	}
 	return raw, nil
 }
 
@@ -102,8 +106,10 @@ func bindPriceFlags(fs *flag.FlagSet, action string, raw *priceFlags) error {
 	switch action {
 	case "list":
 	case "remove":
+		fs.StringVar(&raw.provider, "provider", "", "")
 		fs.StringVar(&raw.from, "from", "", "")
 	case "set":
+		fs.StringVar(&raw.provider, "provider", "", "")
 		fs.StringVar(&raw.from, "from", "", "")
 		fs.StringVar(&raw.until, "until", "", "")
 		fs.Int64Var(&raw.above, "above-input", 0, "")
@@ -128,7 +134,7 @@ func listPrices(p meter.Preferences, model string) map[string]any {
 		}
 	}
 	return map[string]any{
-		"schema_version": schemaVersion, "unit": "usd_per_million_tokens", "catalog": meter.Catalog,
+		"schema_version": schemaVersion, "unit": "usd_per_million_tokens", "catalog": meter.PriceCatalog,
 		"built_in": asPerMillion(builtIn), "local": asPerMillion(p.PricesOf(model)),
 	}
 }
@@ -146,9 +152,9 @@ func removePrice(dir string, raw priceFlags) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	before, after, err := meter.RemovePrice(dir, raw.model, from)
+	before, after, err := meter.RemovePrice(dir, raw.model, raw.provider, from)
 	if err == nil && len(before) == len(after) {
-		return nil, priceError("no local price of this model starts there (tokenbit price list --model MODEL shows them)")
+		return nil, priceError("no local price of this model, provider and start (tokenbit price list --model MODEL shows them)")
 	}
 	return priceChange(before, after, err)
 }
@@ -164,7 +170,7 @@ func priceChange(before, after []meter.Price, err error) (map[string]any, error)
 }
 
 func (raw priceFlags) price() (meter.Price, error) {
-	v := meter.Price{Model: raw.model, Above: raw.above}
+	v := meter.Price{Model: raw.model, Provider: raw.provider, Above: raw.above}
 	if raw.above < 0 {
 		return v, priceError("--above-input out of range")
 	}

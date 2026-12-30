@@ -41,7 +41,7 @@ func (r Reset) Valid() bool {
 	default:
 		return false
 	}
-	return ValidAccount(r.Account) && Label(r.Subscription) != "" && Label(r.Pool) != "" && r.Minutes > 0 && r.Minutes <= 525600 && !r.At.IsZero() && r.At.Equal(r.At.Truncate(time.Millisecond)) && r.After >= 0 && r.Before > r.After && r.Before <= 100 && r.Cents >= 0 && r.Cents <= 1e10
+	return ValidAccount(r.Account) && ValidSubscription(r.Subscription) && Label(r.Pool) != "" && r.Minutes > 0 && r.Minutes <= maxWindowMinutes && !r.At.IsZero() && Storable(r.At) && r.At.Equal(r.At.Truncate(time.Millisecond)) && r.After >= 0 && r.Before > r.After && r.Before <= 100 && r.Cents >= 0 && r.Cents <= 1e10
 }
 
 // SameWindow reports a reset of the same window of an account.
@@ -126,10 +126,10 @@ func (p Preferences) BillingDay(subscription, account string) int {
 	return max(1, p.BillingDays["default"])
 }
 
-// SaveBilling applies a local cycle anchor and an optional recorded payment.
+// SaveBilling applies a local billing cycle anchor and an optional recorded payment.
 // A day of zero removes the override for this subscription or account.
 func SaveBilling(dir, subscription, account string, day int, payment *Payment) error {
-	if Label(subscription) == "" || account != "" && !ValidAccount(account) || day < 0 || day > 31 {
+	if !ValidSubscription(subscription) || account != "" && !ValidAccount(account) || day < 0 || day > 31 {
 		return ErrSettings
 	}
 	key := billingKey(subscription, account)
@@ -185,4 +185,15 @@ func RemovePayment(dir string, payment Payment) error {
 		}
 		return ErrSettings
 	})
+}
+
+// LatestReset finds the last confirmed change to this window as of now.
+func (s Sample) LatestReset(resets []Reset, now time.Time) Reset {
+	var last Reset
+	for _, reset := range resets {
+		if reset.Matches(s) && reset.At.After(last.At) && !reset.At.After(now) {
+			last = reset
+		}
+	}
+	return last
 }

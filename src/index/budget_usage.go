@@ -75,7 +75,7 @@ func loadBudgetUsageContext(ctx context.Context, tx *sql.Tx, f Filter, scopes []
 	if err := usage.loadBound(ctx, tx, f, plan); err != nil {
 		return nil, err
 	}
-	if f.Subscription == "" || f.Subscription == "chatgpt" {
+	if f.matchesSubscription("chatgpt") {
 		if err := usage.loadCodexProxy(ctx, tx, f, plan); err != nil {
 			return nil, err
 		}
@@ -122,7 +122,7 @@ func (b budgetUsage) loadBound(ctx context.Context, tx *sql.Tx, f Filter, plan b
 		return b.loadBoundScopes(ctx, tx, plan.scopes, plan.cuts)
 	}
 	from, until := time.UnixMilli(plan.cuts[0].lo), time.UnixMilli(plan.cuts[len(plan.cuts)-1].hi)
-	clause, args := (Filter{From: &from, Until: &until, Account: f.Account, Subscription: f.Subscription}).clause()
+	clause, args := (Filter{From: &from, Until: &until, Account: f.Account, Subscription: f.Subscription, Subscriptions: f.Subscriptions}).clause()
 	var q strings.Builder
 	q.WriteString(`SELECT account,subscription,'',`)
 	q.WriteString(budgetUsageColumns)

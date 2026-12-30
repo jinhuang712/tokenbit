@@ -161,10 +161,15 @@ func (r *Report) applySessionDiagnostics(c streamDiagnostics) {
 	}
 }
 
+// collectRejections takes those that fit the filter. A rejection names neither a
+// subscription nor a connection, and is only read from the login of a client. It
+// counts for the subscription that the catalog gives to the connection of a log
+// that names none, and for no subscription if there is none.
 func (r *Report) collectRejections(rejections []meter.LimitRejection, now time.Time) {
-	f := r.Filter
+	f, catalog := r.Filter, r.Filter.described()
 	for _, hit := range rejections {
-		if hit.AsOf.After(now) || f.Account != "" && f.Account != hit.Account || f.Profile != "" && f.Profile != hit.Profile || f.Client != "" && f.Client != hit.Client || f.Subscription != "" && f.Subscription != "claude" {
+		if hit.AsOf.After(now) || f.Account != "" && f.Account != hit.Account || f.Profile != "" && f.Profile != hit.Profile || f.Client != "" && f.Client != hit.Client ||
+			!f.matchesSubscription(catalog.Candidate(hit.Client, defaultConnection)) {
 			continue
 		}
 		hit.ResetPassed = !hit.Reset.After(now)
@@ -191,11 +196,11 @@ func (r *Report) compactRejections(command string) {
 	if command != "windows" {
 		return
 	}
-	// Retain the last rejection per profile and provider window.
+	// Retain the last rejection per client, profile and provider window.
 	// Discovery still exposes the individual historical events.
 	seen := map[string]bool{}
 	r.Rejections = slices.DeleteFunc(r.Rejections, func(hit meter.LimitRejection) bool {
-		key := hit.Profile + "|" + hit.Period
+		key := hit.Client + "|" + hit.Profile + "|" + hit.Period
 		prior := seen[key]
 		seen[key] = true
 		return prior
@@ -216,6 +221,7 @@ func verifySessionPresence(ctx context.Context, tx *sql.Tx, f Filter) error {
 }
 
 func (r *Report) discovery(ctx context.Context, tx *sql.Tx) error {
+	catalog := r.Filter.described()
 	rows, err := tx.QueryContext(ctx, `SELECT profile,creator,request_account,account_basis,client,provider,connection,account,model,version,subscription,binding,max(stamp) FROM ledger
  GROUP BY profile,creator,request_account,account_basis,client,provider,connection,account,model,version,subscription,binding ORDER BY max(stamp) DESC,client,model`)
 	if err != nil {
@@ -229,7 +235,7 @@ func (r *Report) discovery(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		v.Last = time.UnixMilli(stamp).UTC()
-		v.Candidate = Candidate(v.Client, v.Connection)
+		v.Candidate = catalog.Candidate(v.Client, v.Connection)
 		r.Routes = append(r.Routes, v)
 	}
 	return rows.Err()
@@ -268,7 +274,7 @@ func (r *Report) details(ctx context.Context, tx *sql.Tx, q Request) error {
 func (r *Report) loadDetailEvents(ctx context.Context, tx *sql.Tx, f Filter) error {
 	clause, args := f.clause()
 	var b strings.Builder
-	b.WriteString(`SELECT file,profile,creator,account,request_account,account_basis,subscription,kind,binding,nano,price,input,cached,written,output,reasoning,total,comparable,(SELECT raw FROM facts f WHERE f.file=l.file AND f.id=l.id)
+	b.WriteString(`SELECT file,profile,creator,provider,connection,account,request_account,account_basis,subscription,kind,binding,nano,price,input,cached,written,output,reasoning,total,comparable,(SELECT raw FROM facts f WHERE f.file=l.file AND f.id=l.id)
  FROM ledger l`)
 	b.WriteString(clause)
 	b.WriteString(" ORDER BY stamp,id")
@@ -291,10 +297,10 @@ func scanDetailEvent(rows *sql.Rows) (Detail, error) {
 	var v Detail
 	var raw []byte
 	var nano *int64
-	var account, profile, creator string
+	var account, profile, creator, provider, connection string
 	var tokens codex.Tokens
 	var cacheComparable bool
-	if err := rows.Scan(&v.File, &profile, &creator, &account, &v.RequestAccount, &v.AccountBasis, &v.Subscription, &v.Kind, &v.Binding, &nano, &v.Price, &tokens.Input, &tokens.Cached, &tokens.Written, &tokens.Output, &tokens.Reasoning, &tokens.Total, &cacheComparable, &raw); err != nil {
+	if err := rows.Scan(&v.File, &profile, &creator, &provider, &connection, &account, &v.RequestAccount, &v.AccountBasis, &v.Subscription, &v.Kind, &v.Binding, &nano, &v.Price, &tokens.Input, &tokens.Cached, &tokens.Written, &tokens.Output, &tokens.Reasoning, &tokens.Total, &cacheComparable, &raw); err != nil {
 		return Detail{}, err
 	}
 	if err := json.Unmarshal(raw, &v.Event); err != nil {
@@ -308,6 +314,7 @@ func scanDetailEvent(rows *sql.Rows) (Detail, error) {
 	v.Account = account
 	v.Profile = profile
 	v.Creator = creator
+	v.Provider, v.Connection = provider, connection // copies can disagree
 	v.AccountConflict = strings.HasPrefix(v.AccountBasis, "conflicting_")
 	if nano != nil {
 		n := float64(*nano) / nanoPerUnit
@@ -368,7 +375,7 @@ func matchesEvidenceFilter(v Evidence, f Filter) bool {
 }
 
 func canUseTrendTable(f Filter) bool {
-	if f.Profile != "" || f.AccountBasis != "" || f.Creator != "" || f.Project != "" || f.Subscription != "" || f.Model != "" || f.Client != "" || f.Provider != "" || f.Account != "" || f.Session != "" || f.Connection != "" {
+	if f.Profile != "" || f.AccountBasis != "" || f.Creator != "" || f.Project != "" || f.hasSubscriptionFilter() || f.Model != "" || f.Client != "" || f.Provider != "" || f.Account != "" || f.Session != "" || f.Connection != "" {
 		return false
 	}
 	if f.From != nil && f.From.UnixMilli()%trendBucketMS != 0 {

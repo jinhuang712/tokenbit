@@ -1,13 +1,11 @@
 package quota
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -18,11 +16,7 @@ import (
 // status line of each session. Its quota is as good as the one that a relay
 // gets, so a machine with the plugin needs no relay.
 
-const (
-	claudeSampleLimit = 256 << 10
-	claudeLoginLimit  = 4 << 20
-	claudeTailLimit   = 1 << 20
-)
+const claudeSampleLimit = 256 << 10
 
 func claudeSampleFolder(home string) string {
 	return filepath.Join(home, "plugins", "claude-super-statusline", "samples")
@@ -34,15 +28,16 @@ func hasClaudeSamples(projects string) bool {
 	return err == nil && info.IsDir()
 }
 
-// claudeSamples is the newest quota among the sessions that were in use
-// within the life of a reading. An older one may be of another login, since
-// the record of a login does not say since when it holds.
-func claudeSamples(projects string, s Source, now time.Time) []meter.Sample {
-	home := filepath.Dir(projects)
-	if s.Account = claudeOrganization(home); s.Account == "" {
+// claudeSamples are the readings of the sessions that were in use within the
+// life of a reading. An older one may be of another login, since the record of
+// a login does not say since when it holds.
+func claudeSamples(projects string, login claudeLogin, s Source, now time.Time) []meter.Sample {
+	organization := login.organization()
+	if organization == "" {
 		return nil
 	}
-	folder, err := os.OpenRoot(claudeSampleFolder(home))
+	s.Account = s.claudeAccount(organization)
+	folder, err := os.OpenRoot(claudeSampleFolder(filepath.Dir(projects)))
 	if err != nil {
 		return nil
 	}
@@ -51,30 +46,19 @@ func claudeSamples(projects string, s Source, now time.Time) []meter.Sample {
 	if err != nil {
 		return nil
 	}
-	var newest claudeCapture
+	var samples []meter.Sample
 	for _, file := range files {
-		if capture, ok := readClaudeSample(folder, file, projects); ok && len(capture.samples(s, now)) > 0 {
-			newest.add(capture, now)
+		if capture, ok := readClaudeSample(folder, file, projects, now); ok {
+			samples = append(samples, capture.samples(s, now)...)
 		}
 	}
-	return freshClaude(newest.samples(s, now), now)
-}
-
-// add takes over the windows that were read within the life of a reading.
-func (c *claudeCapture) add(more claudeCapture, now time.Time) {
-	live := func(r *claudeReading) *claudeReading {
-		if r == nil || now.Sub(r.Captured) > meter.WindowTTL {
-			return nil
-		}
-		return r
-	}
-	c.FiveHour = retainedClaudeReading(c.FiveHour, live(more.FiveHour))
-	c.SevenDay = retainedClaudeReading(c.SevenDay, live(more.SevenDay))
+	return freshClaude(samples, now)
 }
 
 // readClaudeSample takes the quota of one session. A status line is drawn
-// again without a new answer, so the reading is as old as the last answer.
-func readClaudeSample(folder *os.Root, file, projects string) (claudeCapture, bool) {
+// again without a new answer, so the reading is as old as the last answer that
+// it can have heard of.
+func readClaudeSample(folder *os.Root, file, projects string, now time.Time) (claudeCapture, bool) {
 	var sample struct {
 		At      int64 `json:"capturedAt"`
 		Payload struct {
@@ -89,79 +73,16 @@ func readClaudeSample(folder *os.Root, file, projects string) (claudeCapture, bo
 	if examples || !readSmallJSON(folder, file, claudeSampleLimit, &sample) {
 		return claudeCapture{}, false
 	}
-	at := lastClaudeAnswer(projects, sample.Payload.Transcript)
-	if at.IsZero() || at.After(time.UnixMilli(sample.At)) {
-		return claudeCapture{}, false // the status line is older than the answer
+	drawn := time.UnixMilli(sample.At)
+	if now.Sub(drawn) > meter.WindowTTL {
+		return claudeCapture{}, false // and so is the answer before it
+	}
+	at := lastClaudeAnswer(projects, sample.Payload.Transcript, drawn)
+	if at.IsZero() {
+		return claudeCapture{}, false
 	}
 	limits := sample.Payload.Limits
 	return claudeCapture{FiveHour: limits.FiveHour.reading(at), SevenDay: limits.SevenDay.reading(at)}, true
-}
-
-// lastClaudeAnswer looks for it at the end of a transcript, which also gets
-// lines that tell nothing about the quota.
-func lastClaudeAnswer(projects, transcript string) time.Time {
-	tail, err := claudeTail(projects, transcript)
-	if err != nil {
-		return time.Time{}
-	}
-	for _, line := range slices.Backward(bytes.Split(tail, []byte("\n"))) {
-		var entry struct {
-			Type string    `json:"type"`
-			At   time.Time `json:"timestamp"`
-		}
-		if json.Unmarshal(line, &entry) == nil && entry.Type == "assistant" && !entry.At.IsZero() {
-			return entry.At
-		}
-	}
-	return time.Time{}
-}
-
-// claudeTail reads the end of a transcript, and of nothing outside projects.
-func claudeTail(projects, transcript string) ([]byte, error) {
-	inside, err := filepath.Rel(projects, transcript)
-	if err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(projects)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(inside)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	return io.ReadAll(io.NewSectionReader(f, max(0, info.Size()-claudeTailLimit), claudeTailLimit))
-}
-
-// claudeOrganization names the organization that Claude Code is logged in to
-// as the history of Claude Desktop does, so that both are one account.
-func claudeOrganization(home string) string {
-	// The record stands beside the usual folder, and inside one of its own.
-	for _, at := range [...]struct{ folder, file string }{
-		{home, ".claude.json"}, {filepath.Dir(home), filepath.Base(home) + ".json"},
-	} {
-		var login struct {
-			Account struct {
-				Organization string `json:"organizationUuid"`
-			} `json:"oauthAccount"`
-		}
-		folder, err := os.OpenRoot(at.folder)
-		if err != nil {
-			continue
-		}
-		read := readSmallJSON(folder, at.file, claudeLoginLimit, &login)
-		_ = folder.Close()
-		if read && login.Account.Organization != "" {
-			return "org-" + meter.Hash(strings.ToLower(login.Account.Organization))
-		}
-	}
-	return ""
 }
 
 func readSmallJSON(folder *os.Root, file string, limit int64, into any) bool {
@@ -170,6 +91,10 @@ func readSmallJSON(folder *os.Root, file string, limit int64, into any) bool {
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	return decodeSmallJSON(f, limit, into)
+}
+
+func decodeSmallJSON(r io.Reader, limit int64, into any) bool {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	return err == nil && int64(len(data)) <= limit && json.Unmarshal(data, into) == nil
 }

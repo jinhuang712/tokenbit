@@ -1,6 +1,7 @@
 package index
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -172,7 +173,46 @@ func TestEconomicsHoldsTheExpectedValue(t *testing.T) {
 	if !r.Expected.From.Equal(*r.Filter.From) || !r.Expected.End.Equal(r.Economics.End) {
 		t.Errorf("another period: %+v", r.Expected)
 	}
-	if r := c.report(t, Request{Command: "economics", Cycle: 2}); r.Expected.WeekUSD != nil {
+	if r := c.report(t, Request{Command: "economics", BillingCycle: 2}); r.Expected.WeekUSD != nil {
 		t.Error("a past period borrowed later readings")
+	}
+}
+
+// A few hours round to no days, so there is no whole to have used a part of.
+func TestExpectedValueOfAFewHours(t *testing.T) {
+	from, until := instant.Add(-3*time.Hour), instant.Add(time.Hour)
+	before := worthRequest{ago: 20, usd: 10}
+	for name, requests := range map[string][]worthRequest{
+		"no usage":     {before},
+		"priced usage": {before, {ago: 1, usd: 5}},
+	} {
+		c := worthCase{sub: "claude", client: "claude", readings: []worthReading{{50, "one", "claude", 0, 0}, {10, "one", "claude", 50, 0}}, requests: requests}
+		r := c.report(t, Request{Command: "economics", From: &from, Until: &until})
+		v := r.Expected
+		if int(v.Used.Count) != len(requests)-1 || v.WeekUSD == nil || v.PeriodUSD != nil || v.UsedShare != nil || v.LowerBound || v.Exceeded() {
+			t.Errorf("%s: %+v", name, v)
+		}
+		if _, err := json.Marshal(r); err != nil {
+			t.Error(name, err)
+		}
+	}
+}
+
+// A page of the first day alone still says what the whole cycle used.
+func TestAPartOfTheCycleKeepsItsUsage(t *testing.T) {
+	cycle := billingPeriod(instant, 1, 0)
+	second := MidnightAfter(cycle.from, 1)
+	morning := func(day time.Time) float64 { return instant.Sub(day.Add(10 * time.Hour)).Hours() }
+	c := worthCase{sub: "claude", client: "claude", requests: []worthRequest{{ago: morning(cycle.from), usd: 3}, {ago: morning(second), usd: 4}}}
+	for _, v := range []struct {
+		name        string
+		from, until time.Time
+		usd         float64
+	}{{"the first day", cycle.from, second, 3}, {"the second day", second, MidnightAfter(second, 1), 4}, {"the cycle", cycle.from, instant, 7}} {
+		r := c.report(t, Request{Command: "overview", Desktop: true, From: &v.from, Until: &v.until})
+		checkAmount(t, v.name, r.Totals.Estimate, v.usd)
+		if used := r.Expected.Used; used.Count != 2 || *used.Estimate != 7 {
+			t.Errorf("%s: the cycle used %d requests for %v dollars", v.name, used.Count, *used.Estimate)
+		}
 	}
 }

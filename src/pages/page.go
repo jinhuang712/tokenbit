@@ -12,13 +12,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The palette is a quiet indigo ground with one color for each tool. Contrast
-// between surfaces is deliberately low; hierarchy comes from type size and
-// weight, and risk always pairs text with pnWarn.
+// The ground is a quiet indigo, and the colors of the charts are in palette.go.
+// Contrast between surfaces is deliberately low; hierarchy comes from type size
+// and weight, and risk always pairs text with pnWarn.
 var (
 	pnBase         = s.Hex("#1f2632")
 	pnTrack        = s.Hex("#1a202b") // under the time bar and the switches
 	pnCard         = s.Hex("#242c39")
+	pnSelect       = s.Hex("#262e3c") // the subscription that filters the pages
 	pnRaise        = s.Hex("#2c3647")
 	pnRule         = s.Hex("#2c3647")
 	pnInk          = s.Hex("#cdd2d9")
@@ -39,7 +40,6 @@ var (
 	pnMarkInk      = s.Hex("#b0bdcd")
 	pnClaude       = s.Hex("#d97757") // the logo's own orange
 	pnWarn         = s.Hex("#cfa77c")
-	pnTools        = [toolKinds]s.Color{s.Hex("#a06f5b"), s.Hex("#a5c4b3"), s.Hex("#6a80b0"), s.Hex("#cfc19c")}
 	pnHeat         = [...]s.Color{s.Hex("#343f4e"), s.Hex("#475567"), s.Hex("#607086"), s.Hex("#8393a8"), s.Hex("#b5c2d1")}
 )
 
@@ -64,10 +64,18 @@ var pnTheme = sync.OnceValue(func() *ui.Theme {
 })
 
 func panel(v *Screen, selectView func(Selection), mute func(string)) {
+	panelOf(v, selectView, mute, nil)
+}
+
+// panelOf has the accounts stand as they do on a board.
+func panelOf(v *Screen, selectView func(Selection), mute func(string), b *accountBoard) {
 	pnInit()
+	UseCatalog(v.Catalog)
 	pnScroll.page = v.Select
+	pnReader.show(v.Select)
 	pnMoves.turn(v.Select.moving())
-	pnStanding.next(ui.Themed(pnTheme())).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { pnShell(v, selectView, mute) })
+	pnSide.turn(v)
+	pnStanding.next(ui.Themed(pnTheme())).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { pnShell(v, selectView, mute, b) })
 }
 
 // pnStanding is the page in the window.
@@ -90,19 +98,23 @@ func (p *standing) next(page ui.Element) ui.Element {
 	return page
 }
 
-// moving names the page for its motion. Another time or another cycle is the
-// same page with other figures.
+// moving names the page for its motion. Another time or another period is the
+// same page with other figures, and so is another number of subscriptions. One
+// alone has a page of its own.
 func (sel Selection) moving() string {
 	switch sel.Page {
 	case "", "overview":
-		return "overview/" + sel.Subscription
+		if sel.Account != "" {
+			return "overview/" + string(sel.Subscription) + "@" + sel.Account
+		}
+		return "overview/" + sel.Subscription.One()
 	case "models":
 		return "models/" + sel.View
 	}
 	return sel.Page
 }
 
-func pnShell(v *Screen, selectView func(Selection), mute func(string)) {
+func pnShell(v *Screen, selectView func(Selection), mute func(string), b *accountBoard) {
 	pnFocus.next = 0
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pnBase)).Children(func() {
 		pnSidebar(v, selectView)
@@ -116,7 +128,7 @@ func pnShell(v *Screen, selectView func(Selection), mute func(string)) {
 		case "config":
 			pnConfig(v)
 		default:
-			pnOverview(v, selectView, mute)
+			pnOverview(v, selectView, mute, b)
 		}
 	})
 }
@@ -138,14 +150,6 @@ func pnTap(el ui.Element, tap func()) ui.Element {
 	return pnFocus.keep(el.Role(ui.RoleButton).OnClick(tap).Focusable())
 }
 
-func pnPress(tap func(), body func()) {
-	pnTap(ui.Column().Style(s.Radius(pnRadius)), tap).Children(body)
-}
-
-func pnPressFill(tap func(), body func()) {
-	pnTap(ui.Column().Style(s.Width(s.Fill), s.Radius(pnRadius)), tap).Children(body)
-}
-
 // ---- shared pieces ----
 
 func pnText(v string, size float32, c s.Color) ui.Element {
@@ -161,8 +165,8 @@ func pnBold(v string, size float32, c s.Color, semi bool) ui.Element {
 }
 
 func pnLink(label string, tap func()) {
-	pnPress(tap, func() {
-		ui.Row().Style(s.Height(24), s.Align(s.Center)).Children(func() { pnText(label, 12, pnAccent) })
+	pnTap(ui.Row().Group().Style(s.Height(24), s.Align(s.Center), s.Radius(pnRadius)), tap).Children(func() {
+		pnText(label, 12, pnAccent).Style(pnTouchInk(pnAccent, pnMarkInk, pnBright))
 	})
 }
 
@@ -172,24 +176,28 @@ func pnSegment(items []named, cur string, pick func(string)) {
 
 // pnIconSegment is a switch whose items also have an icon each.
 func pnIconSegment(items []named, icons []string, cur string, pick func(string)) {
-	ui.Row().Style(s.Height(pnBarHeight), s.Shrink(0), s.Padding(0, 2), s.Gap(2), s.Radius(pnRadius), s.Background(pnTrack), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Height(pnBarHeight), s.Shrink(0), s.Padding(0, 2), s.Gap(2), s.Radius(pnRadius), s.Background(pnTrack), s.Align(s.Center), pnNoHandle).Children(func() {
 		for i, it := range items {
-			look, tap := segmentLook{"", pnMute, pnIcon}, func() { pick(it.key) }
+			look, tap := segmentLook{"", pnGroupInk(pnMute, pnSub), pnGroupInk(pnIcon, pnIconLit)}, func() { pick(it.key) }
 			if it.key == cur {
-				look, tap = segmentLook{"of " + items[0].key + items[0].name.zh, pnInk, pnInk}, func() {}
+				look, tap = segmentLook{"of " + items[0].key + items[0].name.zh, s.TextColor(pnInk), s.TextColor(pnInk)}, func() {}
 			}
 			icon := ""
 			if len(icons) > 0 {
 				icon = icons[i]
 			}
-			pnTap(ui.Column().Style(s.Radius(pnRadius), s.ZIndex(look.above())), tap).Children(func() { look.draw(icon, it.name.String()) })
+			option := pnTap(ui.Column().Style(s.Radius(pnRadius), s.ZIndex(look.above())), tap)
+			if it.key != cur { // which has nothing to answer a click with
+				option.Group().Style(pnTouch(pnCard))
+			}
+			option.Children(func() { look.draw(icon, it.name.String()) })
 		}
 	})
 }
 
 type segmentLook struct {
 	pill      string // names the ground of the one that is on
-	ink, tint s.Color
+	ink, tint s.Attr
 }
 
 // above keeps the other names in view while the ground slides past them.
@@ -205,35 +213,13 @@ func (l segmentLook) draw(icon, label string) {
 		if l.pill != "" {
 			ui.Box().Style(s.Width(s.Fill), s.Height(24), s.Radius(2.4), s.Background(pnRaise), pnMoves.pill(l.pill))
 		}
-		ui.Row().Style(s.Height(24), s.Padding(0, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Height(24), s.Padding(0, 9), s.Gap(6), s.Align(s.Center)).Children(func() {
 			if icon != "" {
-				glyph(icon, 15, l.tint)
+				svgIcon("ui/"+icon, 15, pnIcon).Style(l.tint)
 			}
-			pnText(label, 13, l.ink).Style(s.NoWrap(true))
+			pnText(label, 13, pnMute).Style(s.NoWrap(true), l.ink)
 		})
 	})
-}
-
-func pnClientName(id string) string {
-	switch id {
-	case "codex":
-		return "Codex"
-	case "claude-desktop":
-		return "Claude Desktop"
-	case "claude":
-		return "Claude"
-	case "opencode":
-		return "OpenCode"
-	case "gemini":
-		return "Gemini"
-	case "antigravity":
-		return "Antigravity"
-	case "antigravity-cli":
-		return "Antigravity CLI"
-	case "":
-		return Say("未知工具", "Unknown tool")
-	}
-	return id
 }
 
 // ---- formatting ----
@@ -343,23 +329,3 @@ func pnWeekdayName(t time.Time) string {
 }
 
 var weekdays = [...]words{{"日", "S"}, {"一", "M"}, {"二", "T"}, {"三", "W"}, {"四", "T"}, {"五", "F"}, {"六", "S"}}
-
-// SubscriptionName is the name of a subscription for people.
-func SubscriptionName(id string) string {
-	if id == "multiple" {
-		return Say("多个订阅", "Several plans")
-	}
-	switch id {
-	case "chatgpt":
-		return "ChatGPT"
-	case "claude":
-		return "Claude"
-	case "google-ai-ultra":
-		return "Google AI Ultra"
-	case "opencode-go":
-		return "OpenCode Go"
-	case "unknown":
-		return Say("未归属", "Unassigned")
-	}
-	return pnCut(id, 16)
-}

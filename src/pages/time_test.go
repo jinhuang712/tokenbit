@@ -11,13 +11,19 @@ import (
 	"github.com/jinhuang712/tokenbit/src/index"
 )
 
-// openRange shows a page with the time bar behind a gate that gets its
-// figures at once.
-func openRange(t *testing.T, sel Selection) *gatedWindow {
+// newTime forgets what was picked in another test.
+func newTime(t *testing.T) {
 	t.Helper()
 	was := pnTime
 	pnTime = newTimePicker()
 	t.Cleanup(func() { pnTime = was })
+}
+
+// openRange shows a page with the time bar behind a gate that gets its
+// figures at once.
+func openRange(t *testing.T, sel Selection) *gatedWindow {
+	t.Helper()
+	newTime(t)
 	w := openWindow(t)
 	w.load(sel)
 	return w
@@ -33,8 +39,8 @@ func (w *gatedWindow) answer() {
 	w.Frame()
 	sel := w.went[len(w.went)-1]
 	at := sel.at(overviewNow)
-	v := &Screen{Select: sel, Now: overviewNow, From: at.from, Until: at.until, Days: overviewDays(), Total: stats{Requests: 1, Token: 1}}
-	w.gate.Arrive(v)
+	v := &Screen{Select: sel, Found: found("chatgpt", "claude"), Now: overviewNow, From: at.from, Until: at.until, Days: overviewDays(), Total: stats{Requests: 1, Token: 1}}
+	w.gate.Arrive(charted(v))
 	w.Frame()
 }
 
@@ -83,6 +89,18 @@ func TestUsualRangesOpenFromTheBar(t *testing.T) {
 	w.press(t, "上一账期")
 	if w.picked() != (timeRange{Period: periodMonth, Back: 1}) {
 		t.Fatal(w.picked())
+	}
+}
+
+func TestUsualRangesSayPeriodInEnglish(t *testing.T) {
+	english(t)
+	w := openRange(t, Selection{})
+	for name, want := range map[string]timeRange{"This period": {Period: periodMonth}, "Last period": {Period: periodMonth, Back: 1}} {
+		w.press(t, "Common ranges")
+		w.press(t, name)
+		if w.picked() != want {
+			t.Error(name, w.picked())
+		}
 	}
 }
 

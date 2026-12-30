@@ -11,7 +11,7 @@ import (
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
-// LedgerEntry is one subscription over its own billing period.
+// LedgerEntry is one subscription over its own billing cycle or quota month.
 type LedgerEntry struct {
 	Subscription string          `json:"subscription"`
 	Value        *ExpectedValue  `json:"expected_value"`
@@ -32,6 +32,9 @@ type LedgerAccount struct {
 	PeriodUSD *float64 `json:"estimated_period_usd"`
 }
 
+// Exceeded reports an estimate below what the account is known to have used.
+func (a LedgerAccount) Exceeded() bool { return a.PeriodUSD != nil && a.USD > *a.PeriodUSD }
+
 // LedgerDay is how much of the period's quota had gone by the end of a day.
 type LedgerDay struct {
 	Day   time.Time
@@ -42,7 +45,7 @@ type LedgerDay struct {
 // ledger values every subscription over its own period. On the desktop the
 // filter spans them all.
 func (r *Report) ledger(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences) error {
-	for _, sub := range ledgerSubscriptions(p) {
+	for _, sub := range ledgerSubscriptions(r.Filter.described(), p) {
 		entry, err := r.ledgerEntry(ctx, tx, q, p, sub)
 		if err != nil {
 			return err
@@ -60,7 +63,7 @@ func (r *Report) ledger(ctx context.Context, tx *sql.Tx, q Request, p meter.Pref
 
 func (r *Report) ledgerPeriod(q Request, p meter.Preferences) period {
 	if len(r.Ledger) == 0 {
-		return billingPeriod(q.Now, p.BillingDay("", ""), q.Cycle)
+		return billingPeriod(q.Now, p.BillingDay("", ""), q.BillingCycle)
 	}
 	all := period{r.Ledger[0].Value.From, r.Ledger[0].Value.End}
 	for _, e := range r.Ledger {
@@ -75,15 +78,18 @@ func (r *Report) ledgerPeriod(q Request, p meter.Preferences) period {
 }
 
 // ledgerSubscriptions are the known ones, then those that only a binding names.
-func ledgerSubscriptions(p meter.Preferences) []string {
+func ledgerSubscriptions(catalog meter.Catalog, p meter.Preferences) []string {
 	var out []string
 	add := func(sub string) {
 		if sub != "" && sub != "unknown" && !slices.Contains(out, sub) {
 			out = append(out, sub)
 		}
 	}
-	for _, c := range candidates {
-		add(c.subscription)
+	for _, rule := range catalog.Candidates {
+		add(rule.Subscription)
+	}
+	for _, d := range catalog.Subscriptions {
+		add(d.ID)
 	}
 	for _, b := range p.Bindings {
 		add(b.Subscription)
@@ -92,9 +98,9 @@ func ledgerSubscriptions(p meter.Preferences) []string {
 }
 
 func (r *Report) ledgerEntry(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences, sub string) (LedgerEntry, error) {
-	one := &Report{Windows: r.Windows, Filter: Filter{Subscription: sub, Inferred: r.Filter.Inferred}}
+	one := &Report{Windows: r.Windows, Filter: Filter{Subscription: sub, Inferred: r.Filter.Inferred, catalog: r.Filter.catalog}, divided: true}
 	entry := LedgerEntry{Subscription: sub}
-	if err := one.expectedValue(ctx, tx, q, p, billingPeriod(q.Now, p.BillingDay(sub, ""), q.Cycle)); err != nil {
+	if err := one.expectedValue(ctx, tx, q, p, billingPeriod(q.Now, p.BillingDay(sub, ""), q.BillingCycle)); err != nil {
 		return entry, err
 	}
 	v := one.Expected
@@ -104,15 +110,11 @@ func (r *Report) ledgerEntry(ctx context.Context, tx *sql.Tx, q Request, p meter
 	one.payments(p, one.Filter)
 	one.costs(p)
 	entry.Paid = one.Economics.PaidUSD
-	uses, err := ledgerUses(ctx, tx, one.Filter)
-	if err != nil {
-		return entry, err
-	}
 	if gauge := one.monthlyGauge(one.Filter, q.Now); v.ByLimits() && gauge != nil {
 		return entry, entry.follow(ctx, tx, one.Filter, *gauge)
 	}
-	entry.accumulate(uses, *one.Filter.Until)
-	entry.divide(uses)
+	entry.accumulate(v.uses, *one.Filter.Until)
+	entry.divide(v.uses)
 	return entry, nil
 }
 
@@ -124,30 +126,38 @@ type ledgerUse struct {
 	count, priced int64
 }
 
-func ledgerUses(ctx context.Context, tx *sql.Tx, f Filter) ([]ledgerUse, error) {
+// ledgerUses reads what every owner used and the sum of it all at once, since
+// each reading of a period goes through all requests of every subscription.
+func ledgerUses(ctx context.Context, tx *sql.Tx, f Filter) (all Summary, uses []ledgerUse, err error) {
 	clause, args := f.clause()
 	var q strings.Builder
 	q.WriteString(`SELECT stamp/900000*900000 AS bucket,
- CASE WHEN account NOT IN ` + unknownNames + ` THEN account WHEN creator NOT IN ` + unknownNames + ` THEN creator ELSE '' END AS owner,
- coalesce(sum(nano),0),count(*),count(nano) FROM ledger`)
+ ` + requestOwner + ` AS owner,
+ coalesce(sum(CASE WHEN measured THEN nano END),0),count(CASE WHEN measured THEN nano END),
+ ` + summaryColumns + ` FROM ledger`)
 	q.WriteString(clause)
-	q.WriteString(" AND measured GROUP BY bucket,owner ORDER BY bucket,owner")
+	q.WriteString(" GROUP BY bucket,owner ORDER BY bucket,owner")
 	rows, err := tx.QueryContext(ctx, q.String(), args...)
 	if err != nil {
-		return nil, err
+		return all, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []ledgerUse
 	for rows.Next() {
 		var u ledgerUse
+		var part Summary
 		var stamp, nano int64
-		if err := rows.Scan(&stamp, &u.owner, &nano, &u.count, &u.priced); err != nil {
-			return nil, err
+		if err = rows.Scan(append([]any{&stamp, &u.owner, &nano, &u.priced}, part.places()...)...); err != nil {
+			return all, nil, err
 		}
-		u.at, u.usd = time.UnixMilli(stamp), float64(nano)/nanoPerUnit
-		out = append(out, u)
+		all.add(part)
+		if part.Count == 0 {
+			continue // nothing here has a size
+		}
+		u.at, u.usd, u.count = time.UnixMilli(stamp), float64(nano)/nanoPerUnit, part.Count
+		uses = append(uses, u)
 	}
-	return out, rows.Err()
+	all.finish()
+	return all, uses, rows.Err()
 }
 
 // accumulate sums the usage day by day, as a part of the estimated period.
@@ -156,8 +166,8 @@ func (e *LedgerEntry) accumulate(uses []ledgerUse, until time.Time) {
 		return
 	}
 	var sum float64
-	for day := localDay(e.Value.From); day.Before(until); day = day.AddDate(0, 0, 1) {
-		for len(uses) > 0 && uses[0].at.Before(day.AddDate(0, 0, 1)) {
+	for day := localDay(e.Value.From); day.Before(until); day = MidnightAfter(day, 1) {
+		for len(uses) > 0 && uses[0].at.Before(MidnightAfter(day, 1)) {
 			sum += uses[0].usd
 			uses = uses[1:]
 		}
@@ -199,10 +209,7 @@ func (e *LedgerEntry) read(share float64, day time.Time) {
 	e.Days = append(e.Days, d)
 }
 
-func localDay(t time.Time) time.Time {
-	t = t.Local()
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-}
+func localDay(t time.Time) time.Time { return Midnight(t.Local()) }
 
 // divide gives the usage and the estimate of the period to its accounts.
 func (e *LedgerEntry) divide(uses []ledgerUse) {
@@ -230,6 +237,9 @@ func (e *LedgerEntry) divide(uses []ledgerUse) {
 		one.Priced += u.priced
 	}
 	slices.SortFunc(e.Accounts, func(a, b LedgerAccount) int { return cmp.Compare(a.Account, b.Account) })
+	if slices.ContainsFunc(e.Accounts, LedgerAccount.Exceeded) {
+		v.LowerBound, v.AccountOver = true, true
+	}
 }
 
 func (e *LedgerEntry) account(id string) *LedgerAccount {

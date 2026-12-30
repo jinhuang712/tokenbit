@@ -21,7 +21,10 @@ func weekFixture(t *testing.T) (*Store, time.Time) {
 	use := func(hours float64, client, model string, tokens int64) {
 		e := event(fmt.Sprint("e", len(events)), tokens, 0)
 		e.Client, e.Connection, e.Model, e.At = client, "openai", model, at(hours)
-		if client == "opencode" {
+		switch client {
+		case "claude":
+			e.Connection = "default"
+		case "opencode":
 			e.Connection = "somewhere"
 		}
 		events = append(events, e)
@@ -80,7 +83,7 @@ func TestWeeklyComparesTheSameHours(t *testing.T) {
 	}
 	wantChange(t, "claude", w.Subscriptions[0].USD, 0, 7)
 	wantChange(t, "chatgpt", w.Subscriptions[1].USD, 4, 1)
-	if s := w.Subscriptions[2]; s.Subscription != "unknown" || s.USD.Now != nil || *s.USD.Before != 0 || !s.Partial {
+	if s := w.Subscriptions[2]; s.Subscription != "unknown" || s.USD.Now != nil || *s.USD.Before != 0 || !s.Partial || !s.PartialNow || s.PartialBefore {
 		t.Errorf("usage without a price has no amount: %+v", s)
 	}
 	wantChange(t, "quota", w.Quota, 64, 12)

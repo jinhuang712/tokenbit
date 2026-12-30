@@ -20,6 +20,7 @@ const (
 	pnSoftTime = 130 * time.Millisecond // of a color under the pointer, and of a panel
 	pnMoveRate = 60                     // frames a second of what is drawn
 	pnTurnRise = 6                      // how far a page comes up
+	rowStands  = .001                   // a row that is no further from its place is there
 )
 
 // What the pointer comes to is lit at once, also when new figures make it anew
@@ -34,6 +35,34 @@ func pnHover(ground s.Color) s.Attr {
 	return s.Of(s.Hover(s.Background(ground), pnLitAtOnce), pnFadesAway)
 }
 
+const (
+	pnLitStep  = .05 // of the way to pnMarkInk, for what has a ground at rest
+	pnDownStep = .12 // and from the ground under the pointer to the one of a press
+)
+
+// pnTouch is the ground of what a click does something to: lit under the
+// pointer, and a step brighter while the pointer or Space holds it down. What
+// only shows a tip has pnHover, and what does nothing has neither.
+func pnTouch(lit s.Color) s.Attr {
+	return s.Of(pnHover(lit), s.Pressed(s.Background(lit.Mix(pnMarkInk, pnDownStep)), pnLitAtOnce))
+}
+
+// pnTouchOn is pnTouch for what has a ground at rest.
+func pnTouchOn(ground s.Color) s.Attr {
+	return s.Of(s.Background(ground), pnTouch(ground.Mix(pnMarkInk, pnLitStep)))
+}
+
+// pnGroupInk is the ink of a part that lights up with the group around it.
+func pnGroupInk(rests, lit s.Color) s.Attr {
+	return s.Of(s.TextColor(rests), s.GroupHover(s.TextColor(lit), pnLitAtOnce), pnFadesAway)
+}
+
+// pnTouchInk is pnGroupInk for a group without a ground, whose ink also tells
+// of a press.
+func pnTouchInk(rests, lit, down s.Color) s.Attr {
+	return s.Of(pnGroupInk(rests, lit), s.GroupPressed(s.TextColor(down), pnLitAtOnce))
+}
+
 // pnPanelIn has a panel come out from under what opened it, and fade away.
 var pnPanelIn = s.Of(
 	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: pnSoftTime}, Opacity: true, Pose: true}),
@@ -46,8 +75,9 @@ type moves struct {
 	page   string
 	at     map[string]*move
 	said   map[string]saying // the figures that are written
-	in     *ui.Animated      // how much of the page shows
-	rise   *ui.Animated      // how far below its place it is
+	tables map[string]map[string]*rowMove
+	in     *ui.Animated // how much of the page shows
+	rise   *ui.Animated // how far below its place it is
 }
 
 var pnMoves, glanceMoves = &moves{}, &moves{}
@@ -59,7 +89,7 @@ func (m *moves) turn(page string) {
 	if c := ui.Current(); m.window == c && m.page == page {
 		in, rise = m.in.Peek(), m.rise.Peek()
 	} else {
-		m.window, m.page, m.at, m.said = c, page, map[string]*move{}, map[string]saying{}
+		m.window, m.page, m.at, m.said, m.tables = c, page, map[string]*move{}, map[string]saying{}, nil
 	}
 	m.in = ui.NewAnimated(in, ui.Animation{Duration: pnTurnTime, NonMotion: true})
 	m.rise = ui.NewAnimated(rise, ui.Animation{Duration: pnTurnTime})
@@ -129,14 +159,121 @@ func (l *figureLine) figure(value string) ui.Element {
 	return l.in.text(l.name+" "+strconv.Itoa(l.count), value)
 }
 
-// rowID is a row of a table on a page.
-type rowID struct{ page, name string }
-
-// tableRow is a row that glides to its place when the order changes.
-func (m *moves) tableRow(name string, body func()) {
-	glide := &ui.Transition{Animation: ui.Animation{Duration: pnMoveTime}, Position: true, Match: rowID{m.page, name}}
-	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), ui.Animate(glide)).Children(func() { m.line(name, body) })
+// rowMove is where a row stands in its table, and how far off it still shows.
+type rowMove struct {
+	y     float32
+	off   *ui.Animated  // nil when it does not move
+	until time.Time     // a glide ends
+	by    *ui.Animation // the spring that it goes by instead, since the user let go
+	lift  *rowLift      // of a row that the user can drag
 }
+
+// tableRows are the rows of a table that is being made.
+type tableRows struct {
+	in         *moves
+	last, next map[string]*rowMove
+	now        time.Time
+}
+
+// table is a table that may scroll. The rows that body makes glide to their
+// places when the order changes. Each tells how far down the table it stands,
+// which stays the same however far the page is scrolled.
+func (m *moves) table(table string, body func(rows *tableRows)) {
+	rows := &tableRows{in: m, last: m.tables[table], next: map[string]*rowMove{}, now: ui.Current().Now()}
+	body(rows)
+	if m.tables == nil {
+		m.tables = map[string]map[string]*rowMove{}
+	}
+	m.tables[table] = rows.next // without the rows that are gone, which come back in place
+}
+
+// row is a row that nobody drags.
+func (t *tableRows) row(name string, y float32, draw func()) {
+	at := t.last[name].to(y, t.now)
+	var look s.Attr
+	if at.off != nil {
+		look = ui.LivePose(ui.AnimatedPose{Y: at.off})
+	}
+	t.stand(name, at, look, draw)
+}
+
+// still is a row that cannot be dragged now, though it may still be landing
+// from a drag that just ended.
+func (t *tableRows) still(name string, y, card float32, draw func()) {
+	last := t.last[name]
+	if last == nil || last.lift == nil || ui.Untrack(last.level) == 0 {
+		t.row(name, y, draw)
+		return
+	}
+	t.loose(name, y, func(at *rowMove) {
+		at.lift.ground(card)
+		draw()
+	})
+}
+
+// loose is a row that the user can drag, which moves it by what this returns.
+// Nothing else moves it.
+func (t *tableRows) loose(name string, y float32, draw func(at *rowMove)) *rowMove {
+	last := t.last[name]
+	at := last.to(y, t.now)
+	if at.off == nil {
+		at.off = ui.NewAnimated(0, accountParts)
+	}
+	at.lift = last.falling()
+	look := s.Of(ui.LivePose(ui.AnimatedPose{Y: at.off, Scale: at.lift.scale}), s.ZIndex(at.level), s.Cursor(at.lift.cursor))
+	t.stand(name, at, look, func() { draw(at) })
+	return at
+}
+
+func (t *tableRows) stand(name string, at *rowMove, look s.Attr, draw func()) {
+	t.next[name] = at
+	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), look).Children(func() { t.in.line(name, draw) })
+}
+
+// to has a row that was at r, or nowhere, go to y from where it shows. One that
+// is on its way there already arrives when it was going to, and one that the
+// user let go of keeps its speed.
+func (r *rowMove) to(y float32, now time.Time) *rowMove {
+	at := &rowMove{y: y}
+	if r == nil {
+		return at
+	}
+	start, lasts := r.y-y, pnMoveTime
+	if r.off != nil {
+		start += r.off.Peek()
+	}
+	if r.by != nil && (max(start, -start) > rowStands || !resting(r.off)) {
+		by := *r.by
+		by.Spring.Velocity = r.off.Velocity()
+		if at.goes(start, by) {
+			at.by = r.by
+		}
+		return at
+	}
+	if y == r.y {
+		lasts = min(r.until.Sub(now), pnMoveTime)
+	}
+	if max(start, -start) > rowStands && lasts > 0 && at.goes(start, ui.Animation{Duration: lasts}) {
+		at.until = now.Add(lasts)
+	}
+	return at
+}
+
+// goes has the row go to its place from as far off as start, and reports
+// whether it has any way to go.
+func (r *rowMove) goes(start float32, by ui.Animation) bool {
+	off := ui.NewAnimated(start, by)
+	off.Set(0)
+	if resting(off) {
+		return false
+	}
+	r.off = off
+	return true
+}
+
+// resting reports that a value has arrived. It is only peeked at, or each frame
+// would make the page anew.
+func resting(value *ui.Animated) bool { return ui.Untrack(value.Settled) }
 
 // move is a figure on its way from what the window showed last.
 type move struct {
@@ -188,12 +325,21 @@ func (m *move) over(lasts time.Duration) *move {
 	return m
 }
 
-// row has the columns of a chart go to their heights, one after the other
-// when they rise for the first time.
+// row has the columns of a chart go to their heights, each known by its place.
 func (m *moves) row(name string, heights []float32) []*move {
+	keys := make([]string, len(heights))
+	for i := range keys {
+		keys[i] = name + strconv.Itoa(i)
+	}
+	return m.columns(keys, heights)
+}
+
+// columns has the columns of a chart go to their heights, one after the other
+// when they rise for the first time.
+func (m *moves) columns(keys []string, heights []float32) []*move {
 	out := make([]*move, len(heights))
 	for i, height := range heights {
-		out[i] = m.to(name+strconv.Itoa(i), 0, height)
+		out[i] = m.to(keys[i], 0, height)
 		if out[i].began.IsZero() && out[i].from == 0 {
 			out[i].wait = pnMoveWave * time.Duration(i) / time.Duration(len(heights))
 		}

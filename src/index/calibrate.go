@@ -199,7 +199,7 @@ func (r *Report) calibrationBlockReason(s meter.Segment, c Summary, from, to tim
 		return "uncertain_boundary"
 	case s.Samples == 0:
 		return "waiting_for_observation"
-	case s.First.Origin == "agy_usage" || s.First.Origin == "claude_history" || s.First.Origin == "claude_statusline":
+	case s.First.Origin == "agy_usage" || s.First.Origin == "claude_history" || s.First.Origin == "claude_statusline" || s.First.Origin == "claude_usage_cache" || s.First.Origin == "claude_sdk":
 		return "unverified_scope"
 	case !s.FixedSchedule():
 		return "unverified_reset"

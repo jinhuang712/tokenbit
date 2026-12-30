@@ -378,12 +378,24 @@ func TestIndependentHotAndColdReconciliation(t *testing.T) {
 		t.Fatal(before, after)
 	}
 }
-func TestCycleBoundary(t *testing.T) {
+func TestBillingCycleBoundary(t *testing.T) {
 	for _, tc := range [][2]string{{"2026-02-27", "2026-01-31"}, {"2026-02-28", "2026-02-28"}, {"2026-01-02", "2025-12-31"}} {
 		now, _ := time.Parse(time.DateOnly, tc[0])
-		if got := cycleStart(now, 31).Format(time.DateOnly); got != tc[1] {
+		if got := billingCycleStart(now, 31).Format(time.DateOnly); got != tc[1] {
 			t.Fatalf("%v got %s", tc, got)
 		}
+	}
+}
+
+// On the Azores the last of March began at one in 2024.
+func TestCycleBoundaryWithoutAMidnight(t *testing.T) {
+	inZone(t, "Atlantic/Azores")
+	last := time.Date(2024, 3, 31, 1, 0, 0, 0, time.Local)
+	if got := billingCycleStart(last.Add(time.Hour), 31); !got.Equal(last) {
+		t.Error("begins", got)
+	}
+	if got := billingPeriod(last.AddDate(0, 0, -20), 31, 0); !got.end.Equal(last) {
+		t.Error("ends", got.end)
 	}
 }
 

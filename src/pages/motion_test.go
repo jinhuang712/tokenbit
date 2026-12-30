@@ -8,6 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// stillLogo keeps the logo from rippling by itself, for tests of what else
+// moves, and lets go of what an earlier window left in the sidebar.
+func stillLogo(t *testing.T) {
+	t.Helper()
+	was := pnIdleMark
+	pnIdleMark, *pnSide = false, sideMotion{}
+	t.Cleanup(func() { pnIdleMark, *pnSide = was, sideMotion{} })
+}
+
 // settle lets everything come to rest, and fails if something never does.
 func settle(t *testing.T, tt *ui.Tester) {
 	t.Helper()

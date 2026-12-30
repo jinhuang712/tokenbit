@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
 	_ "modernc.org/sqlite"
 
+	"github.com/jinhuang712/tokenbit/src/adapter"
 	"github.com/jinhuang712/tokenbit/src/codex"
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
@@ -23,9 +25,13 @@ import (
 var ErrNotIndexed = errors.New("not_indexed")
 
 type Store struct {
-	db        *sql.DB
-	lock      *flock.Flock
-	dir       string
+	db   *sql.DB
+	lock *flock.Flock
+	dir  string
+
+	adapterNews chan struct{} // something happened to an adapter, see tellQuotas
+	presses     quotaPresses  // on the switches of the quotas, see SwitchQuota
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -78,7 +84,7 @@ func Open(dir string, writable bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, dir: dir}
+	s := &Store{db: db, dir: dir, adapterNews: make(chan struct{}, 1), presses: quotaPresses{news: make(chan struct{}, 1)}}
 	if !writable {
 		return s, nil
 	}
@@ -163,7 +169,7 @@ func (s *Store) initWriter(dir string) error {
 	if err != nil || !locked {
 		return errors.New("index_locked")
 	}
-	if _, err = s.db.ExecContext(context.Background(), schema); err != nil {
+	if _, err = s.db.ExecContext(context.Background(), schema+extSchema+localQuotaSchema); err != nil {
 		return err
 	}
 	if err = s.fillTrend(); err != nil {
@@ -216,6 +222,9 @@ CREATE INDEX IF NOT EXISTS by_item ON message_times(item);
 CREATE INDEX IF NOT EXISTS message_time ON message_times(stamp);
 CREATE TABLE IF NOT EXISTS output_times(file TEXT NOT NULL,id TEXT NOT NULL,ms INTEGER NOT NULL,PRIMARY KEY(file,id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS muted(key TEXT PRIMARY KEY,reason TEXT,expires INTEGER);
+-- What adapters said about their clients and subscriptions. It stays when an
+-- adapter goes, since the requests that it counted stay too.
+CREATE TABLE IF NOT EXISTS ext_catalog(id TEXT PRIMARY KEY,kind TEXT NOT NULL,adapter TEXT NOT NULL,data TEXT NOT NULL,updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS observation(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER,checked INTEGER,status BLOB,settings BLOB);
 INSERT OR IGNORE INTO observation VALUES(1,0,0,'{}','{}');
 CREATE VIEW IF NOT EXISTS winners AS SELECT f.* FROM facts f WHERE f.rowid=(
@@ -233,6 +242,8 @@ CREATE INDEX IF NOT EXISTS ledger_profile ON ledger(profile,stamp);
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_key ON ledger(id);
 CREATE INDEX IF NOT EXISTS ledger_time ON ledger(stamp);
 CREATE INDEX IF NOT EXISTS ledger_session ON ledger(session,stamp);
+-- Over an expression, so that no query by client takes it for its own.
+CREATE INDEX IF NOT EXISTS ledger_use ON ledger(client||'|'||connection,stamp DESC);
 -- UTC quarter hours preserve half-hour and quarter-hour local time zones.
 CREATE TABLE IF NOT EXISTS trend(stamp INTEGER PRIMARY KEY, total INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS trend_add AFTER INSERT ON ledger BEGIN
@@ -288,6 +299,15 @@ type stream struct {
 	Size, Modified                int64
 	Tail, Head, Signature, FileID string
 	Compressed                    bool
+
+	ClaudeRouteRead    bool                       `json:",omitempty"`
+	ClaudeRoute        adapter.ClaudeRoute        `json:",omitzero"` // in force where the cursor stands
+	ClaudeRouteSummary adapter.ClaudeRouteSummary `json:",omitzero"` // of the whole file
+	ClaudeInherited    adapter.ClaudeRoute        `json:",omitzero"` // what a subagent was read with
+
+	// Of a source of an adapter: the last snapshot, and what was handed over.
+	Snapshot   string   `json:",omitempty"`
+	HandedOver []string `json:",omitempty"`
 }
 
 func (s *Store) load(ctx context.Context) (map[string]stream, error) {
@@ -339,33 +359,36 @@ var projectPartSQL = [...]string{
 
 // projectLedger de-duplicates charges before resolving conflicting evidence.
 // Measurement selection and account choice are deliberately independent. Each
-// request stands by itself, so the ledger can be reckoned in parts.
-func projectLedger(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) error {
-	_, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO changed SELECT id FROM facts WHERE client='opencode' AND mirror!=''")
+// request stands by itself, so the ledger can be reckoned in parts. It reports
+// whether copies of some request name different routes.
+func projectLedger(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences) (rerouted bool, err error) {
+	_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO changed SELECT id FROM facts WHERE client='opencode' AND mirror!=''")
 	if err != nil {
-		return err
+		return false, err
 	}
 	var part ledgerPart
 	for {
 		err = tx.QueryRowContext(ctx, "SELECT coalesce(max(id),'') FROM (SELECT id FROM changed WHERE id>? ORDER BY id LIMIT ?)", part.after, ledgerPartSize).Scan(&part.until)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if part.until == "" {
 			_, err = tx.ExecContext(ctx, "DELETE FROM changed")
-			return err
+			return rerouted, err
 		}
-		if err = projectPart(ctx, tx, prefs, part); err != nil {
-			return err
+		conflict, err := projectPart(ctx, tx, prefs, part)
+		if err != nil {
+			return false, err
 		}
+		rerouted = rerouted || conflict
 		part.after = part.until
 	}
 }
 
-func projectPart(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) error {
+func projectPart(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) (rerouted bool, err error) {
 	for _, statement := range projectPartSQL {
 		if _, err := tx.ExecContext(ctx, statement, part.after, part.until); err != nil {
-			return err
+			return false, err
 		}
 	}
 	return resolveCopies(ctx, tx, prefs, part)
@@ -379,38 +402,55 @@ type commitParams struct {
 }
 
 func (s *Store) commit(ctx context.Context, batch []change, state Status, p meter.Preferences, reload bool) error {
-	req := commitParams{batch: batch, state: state, prefs: p, reload: reload}
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		return executeCommitTx(ctx, tx, req)
-	})
+	_, err := s.commitScan(ctx, commitParams{batch: batch, state: state, prefs: p, reload: reload})
+	return err
 }
 
-func executeCommitTx(ctx context.Context, tx *sql.Tx, req commitParams) error {
+// commitScan answers with the use of the connections as it was written.
+func (s *Store) commitScan(ctx context.Context, req commitParams) ([]Use, error) {
+	var used []Use
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) (err error) {
+		used, err = executeCommitTx(ctx, tx, req)
+		return err
+	})
+	return used, err
+}
+
+func executeCommitTx(ctx context.Context, tx *sql.Tx, req commitParams) ([]Use, error) {
 	w, err := newWriter(ctx, tx, req.prefs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer w.close()
-	reloaded := req.reload
-	if req.reload {
-		err = w.syncSettings()
-	} else {
-		reloaded, err = w.syncIfCatalogChanged()
-	}
+	reloaded, err := w.sync(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = w.applyAll(req.batch); err != nil {
-		return err
+		return nil, err
 	}
+	rerouted := false
 	if len(req.batch) > 0 || reloaded {
 		// Replace the affected projection in the same transaction as the cursor.
 		// Keep alternative source rows to allow recovery when a file is rewritten.
-		if err = projectLedger(ctx, tx, &req.prefs); err != nil {
-			return err
+		if rerouted, err = projectLedger(ctx, tx, &req.prefs); err != nil {
+			return nil, err
 		}
 	}
-	return writeObservation(ctx, tx, req.state, req.prefs)
+	if reloaded || rerouted || w.rerouted || req.dropsUse() {
+		used, err := connectionUses(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		req.state.Used = used.list()
+	}
+	return req.state.Used, writeObservation(ctx, tx, req.state, req.prefs)
+}
+
+// dropsUse reports a commit after which a connection can be out of use, which
+// the notes of the scanner do not notice.
+func (req commitParams) dropsUse() bool {
+	return slices.ContainsFunc(req.batch, func(ch change) bool { return ch.replace }) || hasUnnamedUse(req.state.Used)
 }
 
 func writeObservation(ctx context.Context, tx *sql.Tx, state Status, p meter.Preferences) error {

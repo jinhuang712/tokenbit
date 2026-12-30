@@ -17,6 +17,26 @@ func ValidAlias(s string) bool {
 	return s != "" && strings.TrimSpace(s) == s && utf8.RuneCountInString(s) <= 48 && !strings.ContainsAny(s, "/\\@") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
+// ValidName accepts a short name that somebody else than the owner chose. It is
+// an alias in which every character shows. The owner's own aliases may hold the
+// others, which some scripts and emoji need.
+func ValidName(s string) bool { return ValidAlias(s) && !strings.ContainsFunc(s, hidden) }
+
+// hidden reports a character that shows nothing, or that turns the text around
+// it. With one of them a name can pass for another.
+func hidden(r rune) bool {
+	if unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+		return true
+	}
+	switch {
+	case r == '\u034f', r == '\u115f', r == '\u1160', r == '\u2800', r == '\u3164', r == '\uffa0':
+		return true
+	case r >= '\ufe00' && r <= '\ufe0f', r >= '\U000e0100' && r <= '\U000e01ef':
+		return true
+	}
+	return false
+}
+
 type Attribution struct {
 	Account, AccountBasis     string
 	Subscription, Kind, Basis string
@@ -38,7 +58,7 @@ func (b Binding) matches(e Event) bool {
 	if b.Session != "" && b.Session != e.Session {
 		return false
 	}
-	if b.Creator != "" && b.Creator != e.Creator && !(b.Creator == Unknown && e.Creator == "") {
+	if b.Creator != "" && b.Creator != e.Creator && (b.Creator != Unknown || e.Creator != "") {
 		return false
 	}
 	if b.RequestAccount != "" && b.RequestAccount != e.Account {

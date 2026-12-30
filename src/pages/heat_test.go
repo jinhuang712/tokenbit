@@ -112,6 +112,7 @@ func stands(t *testing.T, tt *ui.Tester) {
 // The squares grow out of their dots when the page opens. After that only
 // today moves, each time that it has more.
 func TestTheYearGrowsOnceAndTodayBeats(t *testing.T) {
+	stillLogo(t)
 	first := heatScreen()
 	more := *first
 	more.Days = slices.Clone(first.Days)

@@ -1,6 +1,7 @@
 package index
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,7 +71,13 @@ type changeReader struct {
 	parents func(string) map[string]bool
 }
 
+// errUnsupportedClient reports a file of a client that has no reader here.
+var errUnsupportedClient = errors.New("unsupported_client")
+
 func readChange(ctx context.Context, v file, prev stream, parents func(string) map[string]bool) (*change, error) {
+	if !meter.BuiltInClient(v.client) {
+		return nil, fmt.Errorf("%w: %q", errUnsupportedClient, v.client)
+	}
 	info, st, err := prepareStream(v)
 	if err != nil {
 		return nil, err
@@ -95,6 +102,8 @@ func readChange(ctx context.Context, v file, prev stream, parents func(string) m
 		return nil, err
 	}
 	normalizeChangeEvents(v, cr.ch, &cr.st)
+	cr.ch.forgetPauses()
+	cr.ch.sanitizeBuiltIn(v.client, &cr.st)
 	cr.ch.state = cr.st
 	return cr.ch, nil
 }
@@ -151,8 +160,11 @@ func (cr *changeReader) keepForkCursor() (bool, error) {
 	return cr.prev.Cursor.ForkPrefixMatches(turns), nil
 }
 
-func (cr *changeReader) sameMetadata() bool {
-	return cr.same && cr.st.Size == cr.prev.Size && cr.st.Modified == cr.prev.Modified && cr.prev.Signature == cr.st.Signature
+func (cr *changeReader) sameMetadata() bool { return cr.same && cr.st.untouched(cr.prev) }
+
+// untouched reports a file that nobody wrote to since the other reading of it.
+func (st stream) untouched(prev stream) bool {
+	return st.Size == prev.Size && st.Modified == prev.Modified && st.Signature == prev.Signature
 }
 
 func (cr *changeReader) isUnchanged() (bool, error) {
@@ -163,7 +175,7 @@ func (cr *changeReader) isUnchanged() (bool, error) {
 	if err != nil || !keep {
 		return false, err
 	}
-	return cr.file.client != "claude" || cr.prev.ClaudeLimitsRead, nil
+	return cr.file.client != "claude" || cr.prev.ClaudeLimitsRead && cr.prev.ClaudeRouteRead && cr.prev.ClaudeInherited == cr.file.inherited, nil
 }
 
 func (cr *changeReader) readContent(ctx context.Context) error {
@@ -193,7 +205,7 @@ func (cr *changeReader) readFile(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if err = cr.tryResume(f); err != nil {
+	if err = cr.tryResume(ctx, f); err != nil {
 		return err
 	}
 	start := cr.st.Cursor.Offset
@@ -206,13 +218,13 @@ func (cr *changeReader) readFile(ctx context.Context) error {
 		defer dec.Close()
 		src = dec
 	}
-	if err = cr.decodeStream(ctx, f, start, src); err != nil {
+	if err = cr.decodeStream(ctx, start, src); err != nil {
 		return err
 	}
 	return recordStreamBoundaries(cr.file, f, &cr.st)
 }
 
-func (cr *changeReader) tryResume(f *os.File) error {
+func (cr *changeReader) tryResume(ctx context.Context, f *os.File) error {
 	v := cr.file
 	if v.packed || v.client == "gemini" || v.client == "claude-desktop" || !cr.same || (!cr.sameMetadata() && cr.st.Size <= cr.prev.Size) || cr.prev.Cursor.Offset <= 0 {
 		return nil
@@ -228,7 +240,7 @@ func (cr *changeReader) tryResume(f *os.File) error {
 	if tail != cr.prev.Tail || head != cr.prev.Head {
 		return nil
 	}
-	keep, err := cr.keepForkCursor()
+	keep, err := cr.keepCursor(ctx, f)
 	if err != nil || !keep {
 		return err
 	}
@@ -239,14 +251,23 @@ func (cr *changeReader) tryResume(f *os.File) error {
 	return nil
 }
 
-func (cr *changeReader) decodeStream(ctx context.Context, f *os.File, start int64, src io.Reader) error {
+func (cr *changeReader) keepCursor(ctx context.Context, f *os.File) (bool, error) {
+	if cr.file.client == "claude" {
+		return cr.resumeClaude(ctx, f)
+	}
+	return cr.keepForkCursor()
+}
+
+func (cr *changeReader) decodeStream(ctx context.Context, start int64, src io.Reader) error {
 	switch cr.file.client {
 	case "codex":
 		return cr.decodeCodex(ctx, src)
 	case "claude-desktop":
 		return decodeClaudeDesktopStream(cr.file, src, cr.ch)
+	case "claude", "gemini":
+		return cr.decodeBatch(ctx, start, src)
 	default:
-		return cr.decodeBatch(ctx, f, start, src)
+		return fmt.Errorf("%w: %q", errUnsupportedClient, cr.file.client)
 	}
 }
 
@@ -317,8 +338,8 @@ func decodeClaudeDesktopStream(v file, src io.Reader, ch *change) error {
 	return nil
 }
 
-func (cr *changeReader) decodeBatch(ctx context.Context, f *os.File, start int64, src io.Reader) error {
-	b, err := cr.readBatch(ctx, f, start, src)
+func (cr *changeReader) decodeBatch(ctx context.Context, start int64, src io.Reader) error {
+	b, err := cr.readBatch(ctx, start, src)
 	if err != nil {
 		return err
 	}
@@ -346,25 +367,27 @@ func (cr *changeReader) torn(partial bool) bool {
 	return shrunk && cr.st.Size == 0 || partial && (shrunk || cr.file.client == "gemini")
 }
 
-func (cr *changeReader) readBatch(ctx context.Context, f *os.File, start int64, src io.Reader) (meter.Batch, error) {
-	if cr.file.client != "claude" {
+func (cr *changeReader) readBatch(ctx context.Context, start int64, src io.Reader) (meter.Batch, error) {
+	switch cr.file.client {
+	case "claude":
+		return cr.readClaude(ctx, start, src)
+	case "gemini":
 		return adapter.Gemini(ctx, src, filepath.Base(cr.file.path))
+	default:
+		return meter.Batch{}, fmt.Errorf("%w: %q", errUnsupportedClient, cr.file.client)
 	}
-	cr.st.ClaudeLimitsRead = true
-	if !cr.ch.replace {
-		cr.st.Rejections = slices.Clone(cr.prev.Rejections)
-		if !cr.prev.ClaudeLimitsRead {
-			past, err := adapter.ClaudePastRejections(ctx, io.NewSectionReader(f, 0, start))
-			if err != nil {
-				return meter.Batch{}, err
-			}
-			cr.st.Rejections = past
-		}
-	}
-	b, err := adapter.Claude(ctx, src, start, cr.st.Cursor.Line)
-	cr.st.Rejections = append(cr.st.Rejections, b.Rejections...)
-	for i := range cr.st.Rejections {
-		cr.st.Rejections[i].Profile = cr.file.profile
+}
+
+func (cr *changeReader) readClaude(ctx context.Context, start int64, src io.Reader) (meter.Batch, error) {
+	st := &cr.st
+	b, state, err := adapter.ClaudeWithRoute(ctx, src, start, st.Cursor.Line, adapter.ClaudeState{
+		Route: cmp.Or(st.ClaudeRoute, cr.file.inherited), Summary: st.ClaudeRouteSummary,
+	})
+	st.ClaudeLimitsRead, st.ClaudeRouteRead, st.ClaudeInherited = true, true, cr.file.inherited
+	st.ClaudeRoute, st.ClaudeRouteSummary = state.Route, state.Summary
+	st.Rejections = append(st.Rejections, b.Rejections...)
+	for i := range st.Rejections {
+		st.Rejections[i].Profile = cr.file.profile
 	}
 	return b, err
 }
@@ -394,18 +417,11 @@ func normalizeChangeEvents(v file, ch *change, st *stream) {
 		e := &ch.events[i]
 		e.Profile = v.profile
 		e.ExtraProfile = v.extraProfile
-		if e.Session == "" {
-			e.Session = v.key
-		}
-		if e.Project == "" {
-			e.Project = "unknown"
-		}
-		if e.Model == "" {
-			e.Model = "unknown"
-		}
-		if e.Provider == "" {
-			e.Provider = "unknown"
-		}
+		e.Session = cmp.Or(e.Session, v.key)
+		e.Project = cmp.Or(e.Project, "unknown")
+		e.Model = cmp.Or(e.Model, "unknown")
+		e.Provider = cmp.Or(e.Provider, "unknown")
+		e.Connection = cmp.Or(e.Connection, defaultConnection)
 		if st.Cursor.Session == "" {
 			st.Cursor.Session = e.Session
 		}

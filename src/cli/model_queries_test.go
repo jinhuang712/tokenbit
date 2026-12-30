@@ -24,9 +24,9 @@ func TestModelQueries(t *testing.T) {
 		!view.From.Equal(index.Midnight(now).AddDate(0, 0, -6)) || !view.Until.Equal(now.Truncate(time.Millisecond)) {
 		t.Fatal(view, cli, err)
 	}
-	cycle := pages.Request(pages.Selection{Page: "models", Period: "month"}, now)
-	if !cycle.BillingPeriod || cycle.Group != "model" {
-		t.Fatal(cycle)
+	billing := pages.Request(pages.Selection{Page: "models", Period: "month"}, now)
+	if !billing.BillingPeriod || billing.Group != "model" {
+		t.Fatal(billing)
 	}
 }
 

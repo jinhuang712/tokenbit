@@ -3,7 +3,29 @@ package index
 import (
 	"testing"
 	"time"
+
+	"github.com/jinhuang712/tokenbit/src/meter"
 )
+
+// An adapter can read a quota of its own with the login of a built-in tool. That
+// says nothing about the quota of the tool.
+func TestAReadingOfAnAdapterIsNoneOfTheToolWhoseLoginItUses(t *testing.T) {
+	reading := func(sub string) []meter.Window {
+		return []meter.Window{{Client: "codex", Profile: "p", Subscription: sub}}
+	}
+	tool, own := Source{Client: "codex", Profile: "p", Status: "ready"}, Source{Adapter: "acme", Client: "codex", Profile: "p", Status: "ready"}
+	for _, tc := range []struct {
+		src       Source
+		sub, want string
+	}{
+		{tool, "chatgpt", "observed"}, {tool, "a plan of the owner", "observed"}, {tool, "ext.acme.pro", "no_account_snapshot"},
+		{own, "ext.acme.pro", "observed"}, {own, "ext.other.pro", "no_account_snapshot"}, {own, "chatgpt", "no_account_snapshot"},
+	} {
+		if got := sourceWindowStatus(tc.src, reading(tc.sub)); got != tc.want {
+			t.Errorf("%q with a reading of %s: %s, want %s", tc.src.Adapter, tc.sub, got, tc.want)
+		}
+	}
+}
 
 func TestSelectWindowSamplesAuthenticatedTieAndFallback(t *testing.T) {
 	now := instant

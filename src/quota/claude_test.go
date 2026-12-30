@@ -260,3 +260,81 @@ func TestCaptureClaudeContextInterruptsBlockedStdin(t *testing.T) {
 		t.Fatalf("canceled capture should not persist: %+v", res)
 	}
 }
+
+func TestClaudeResetForms(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	reset := now.Add(time.Hour)
+	for form, want := range map[string]int64{
+		fmt.Sprint(reset.Unix()):                                            reset.Unix(),
+		fmt.Sprintf("%d.0", reset.Unix()):                                   reset.Unix(),
+		fmt.Sprintf("%d.75", reset.Unix()):                                  reset.Unix(),
+		fmt.Sprintf("%q", reset.UTC().Format(time.RFC3339)):                 reset.Unix(),
+		fmt.Sprintf("%q", reset.Format("2006-01-02T15:04:05.000000-07:00")): reset.Unix(),
+		"null": 0,
+	} {
+		var got claudeUsage
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"used_percentage":2,"resets_at":%s}`, form), &got); err != nil || got.Reset != want || *got.Used != 2 {
+			t.Errorf("%s: %+v, %v", form, got, err)
+		}
+	}
+	for _, form := range []string{`""`, `"soon"`, `"1798176600"`, "true", "{}", "[1]", "1e300"} {
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"used_percentage":2,"resets_at":%s}`, form), new(claudeUsage)); err == nil {
+			t.Errorf("%s passes for a reset", form)
+		}
+	}
+
+	dataDir, root := t.TempDir(), filepath.Join(t.TempDir(), "projects")
+	transcript := claudeTranscriptFixture(t, root)
+	limits := fmt.Sprintf(`{"five_hour":{"used_percentage":2,"resets_at":%d.0}}`, reset.Unix())
+	if _, err := CaptureClaude(dataDir, claudeFixtureSource, root, claudePayload(transcript, limits), now); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(filepath.Join(claudeRelayDir(dataDir), claudeFixtureSource.ID()+".json"))
+	if err != nil || !strings.Contains(string(saved), fmt.Sprintf(`"resets_at":%d,`, reset.Unix())) {
+		t.Fatalf("saved %s, %v", saved, err)
+	}
+	if got := ReadClaude(dataDir, claudeFixtureSource, now); len(got.Samples) != 1 || !got.Samples[0].AsOf.Equal(now) || !got.Samples[0].Reset.Equal(reset) {
+		t.Fatalf("read back %+v", got)
+	}
+}
+
+func TestClaudeCaptureKeepsTheOtherWindow(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "projects")
+	transcript := claudeTranscriptFixture(t, root)
+	now := time.Now().Truncate(time.Second)
+	five, week := now.Add(time.Hour).Unix(), now.Add(48*time.Hour).Unix()
+	good := fmt.Sprintf(`{"used_percentage":15,"resets_at":%d}`, week)
+	for _, tc := range []struct{ name, five, kept string }{
+		{"no percentage", fmt.Sprintf(`{"used_percentage":null,"resets_at":%d}`, five), "weekly"},
+		{"no reset", `{"used_percentage":0,"resets_at":null}`, "weekly"},
+		{"a reset of zero", `{"used_percentage":0,"resets_at":0}`, "weekly"},
+		{"a reset that passed", fmt.Sprintf(`{"used_percentage":99,"resets_at":%d}`, now.Unix()), "weekly"},
+		{"too much", fmt.Sprintf(`{"used_percentage":100.5,"resets_at":%d}`, five), ""},
+		{"too little", fmt.Sprintf(`{"used_percentage":-1,"resets_at":%d}`, five), ""},
+		{"milliseconds", fmt.Sprintf(`{"used_percentage":2,"resets_at":%d}`, five*1000), ""},
+		{"milliseconds without a percentage", fmt.Sprintf(`{"resets_at":%d}`, five*1000), ""},
+	} {
+		dataDir := t.TempDir()
+		line, err := CaptureClaude(dataDir, claudeFixtureSource, root, claudePayload(transcript, fmt.Sprintf(`{"five_hour":%s,"seven_day":%s}`, tc.five, good)), now)
+		if tc.kept == "" {
+			if !errors.Is(err, errClaudeInput) {
+				t.Errorf("%s: %q, %v", tc.name, line, err)
+			}
+			continue
+		}
+		got := ReadClaude(dataDir, claudeFixtureSource, now)
+		if err != nil || line != "Claude weekly 15.0%" || len(got.Samples) != 1 || got.Samples[0].Period != tc.kept {
+			t.Errorf("%s: %q, %v, %+v", tc.name, line, err, got)
+		}
+		// A window that empties for a moment does not wipe the one on record.
+		full := fmt.Sprintf(`{"five_hour":{"used_percentage":40,"resets_at":%d},"seven_day":%s}`, five, good)
+		for _, limits := range []string{full, fmt.Sprintf(`{"five_hour":%s,"seven_day":%s}`, tc.five, good)} {
+			if _, err := CaptureClaude(dataDir, claudeFixtureSource, root, claudePayload(transcript, limits), now); err != nil {
+				t.Fatal(tc.name, err)
+			}
+		}
+		if got := ReadClaude(dataDir, claudeFixtureSource, now); len(got.Samples) != 2 || *got.Samples[0].Used != 40 {
+			t.Errorf("%s after a full one: %+v", tc.name, got)
+		}
+	}
+}

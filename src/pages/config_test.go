@@ -1,6 +1,9 @@
 package pages
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +23,7 @@ func configScreen() *Screen {
 		Aliases:     map[string]string{"org-a": "工作"},
 		Profiles:    []index.Source{{Client: "claude", Profile: "p"}, {Client: "opencode", Profile: "q"}},
 		Found:       found("chatgpt", "claude", "google-ai-ultra", "opencode-go"),
-		QuotaAction: func(index.QuotaAction) {}, SaveNotices: func(func(*meter.Notices)) {},
+		QuotaAction: func(...index.QuotaAction) {}, SaveNotices: func(func(*meter.Notices)) {},
 	}
 }
 
@@ -46,10 +49,10 @@ func flip(t *testing.T, tt *ui.Tester, name string) {
 func TestConfigSwitchesQueries(t *testing.T) {
 	v := configScreen()
 	var actions []index.QuotaAction
-	v.QuotaAction = func(a index.QuotaAction) { actions = append(actions, a) }
+	v.QuotaAction = func(all ...index.QuotaAction) { actions = append(actions, all...) }
 	tt := configTester(t, v)
 	text := tt.Texts()
-	for _, want := range []string{"每月 15 日", "默认 1 日", "Claude Code 状态栏", "OpenCode 保存的 Go 密钥"} {
+	for _, want := range []string{"每月 15 日", "默认 1 日", "Claude Code 当前账号", "OpenCode 保存的 Go 密钥"} {
 		if !slices.Contains(text, want) {
 			t.Fatal(want, text)
 		}
@@ -77,13 +80,43 @@ func TestConfigSwitchesQueries(t *testing.T) {
 	}
 }
 
+// Someone with neither the plugin nor a status line of their own learns how to
+// renew the cache now, and how to never have to.
+func TestAnOldCacheOfClaudeSaysWhatToDo(t *testing.T) {
+	home, now := filepath.Join(t.TempDir(), ".claude"), time.Now().UTC()
+	const id = "00000000-0000-4000-8000-00000000000a"
+	record := fmt.Sprintf(`{"oauthAccount":{"accountUuid":%q,"organizationUuid":%q},"cachedUsageUtilization":{"fetchedAtMs":%d,"accountUuid":%q,"utilization":{"seven_day":{"utilization":32,"resets_at":%q}}}}`,
+		id, id, now.Add(-time.Hour).UnixMilli(), id, now.Add(48*time.Hour).Format(time.RFC3339))
+	if err := os.WriteFile(home+".json", []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := quota.Source{Client: "claude", Profile: "p", Subscription: "claude", Account: "claude-p"}
+	state := quota.State{Source: source, Enabled: true}
+	state.Record(now, source.Read(t.Context(), t.TempDir(), filepath.Join(home, "projects"), ""))
+
+	const want = "在 Claude Code 中打开 /usage 更新额度"
+	how := quotaHow(QuotaSwitch{Sub: "claude", On: []quota.State{state}}, now)
+	if how.text != want || how.warns || !strings.Contains(how.tip, quotaWayTip(source)) || !strings.Contains(how.tip, "下次查询") {
+		t.Errorf("%+v", how)
+	}
+	v := configScreen()
+	v.Quota = []quota.State{state}
+	if tt := configTester(t, v); !tt.HasText(want) {
+		t.Error(tt.Texts())
+	}
+	old := stale(left("claude", "claude", "one", 10080, 68), time.Hour)
+	if why := whyOld(v, pnAccount{sub: "claude", windows: []Allowance{old}}); why.text != want || why.warns {
+		t.Errorf("%+v", why)
+	}
+}
+
 // The words beside a switch say what it is, so they switch it too.
 func TestTheWordsOfASwitchSwitchIt(t *testing.T) {
 	v := configScreen()
 	var actions []index.QuotaAction
-	v.QuotaAction = func(a index.QuotaAction) { actions = append(actions, a) }
+	v.QuotaAction = func(all ...index.QuotaAction) { actions = append(actions, all...) }
 	tt := configTester(t, v)
-	if err := tt.Click("Claude Code 状态栏"); err != nil || len(actions) != 1 || !actions[0].Enable {
+	if err := tt.Click("Claude Code 当前账号"); err != nil || len(actions) != 1 || !actions[0].Enable {
 		t.Fatal(err, actions)
 	}
 	at, _ := tt.AccessByRole(ui.RoleSwitch, "Claude")
@@ -104,6 +137,9 @@ func TestConfigListsOnlyWhatWasFound(t *testing.T) {
 	}
 	if !slices.Contains(texts, "zai-coding") || !slices.Contains(texts, "暂不支持查询") {
 		t.Error("a plan that was recorded is missing", texts)
+	}
+	if signsText([]string{"adapter_discovery"}) == signsText([]string{"not a sign"}) {
+		t.Error("nobody learns that an adapter found it")
 	}
 	if got := signsText(v.Found[0].Signs); got != "发现依据：本机有额度数据、近期有用量" {
 		t.Error(got)
@@ -166,8 +202,8 @@ func TestQuotaHow(t *testing.T) {
 		{quota.State{Code: "ok", LastSuccess: at, Next: overviewNow.Add(time.Minute)}, configText{text: "Codex 当前账号", tip: "上次读取 " + at.Format("15:04") + "\n下次查询 " + overviewNow.Add(time.Minute).Format("15:04")}},
 		{quota.State{Code: "pending"}, configText{text: "正在读取…"}},
 		{quota.State{Code: "timeout", LocalAsOf: at}, configText{text: "Codex 当前账号", tip: "上次读取 " + at.Format("15:04")}},
-		{quota.State{Code: "account_mismatch"}, configText{text: "账号已切换，请重新开启", tip: "关闭后重新开启，即可查询当前登录的账号", warns: true}},
-		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥已更换，请重新开启", tip: "关闭后重新开启，即可使用新密钥，旧密钥的额度数据将被清除", warns: true}},
+		{quota.State{Code: "account_mismatch"}, configText{text: "账号已切换，请重新授权", tip: "关闭后重新开启，即可查询当前登录的账号", warns: true}},
+		{quota.State{Code: "credential_changed"}, configText{text: "Go 密钥已更换，请重新授权", tip: "关闭后重新开启，即可使用新密钥，旧密钥的额度数据将被清除", warns: true}},
 		{quota.State{Code: "unauthorized"}, configText{text: "登录已失效，请打开一次 Codex", warns: true}},
 		{quota.State{Code: "client_missing"}, configText{text: "未找到 Codex", warns: true}},
 	} {
@@ -205,5 +241,18 @@ func TestCreditsTip(t *testing.T) {
 	v.Quota[0].Inventory.AsOf = overviewNow.Add(-2 * time.Hour)
 	if tip := creditsTip(v); !strings.HasPrefix(tip, "截至 "+v.Quota[0].Inventory.AsOf.Format("15:04")+"，剩余 2 次") {
 		t.Fatal(tip)
+	}
+}
+
+func TestRapidSwitchToggleSendsBothEnableAndDisable(t *testing.T) {
+	v := configScreen()
+	var batches [][]index.QuotaAction
+	v.QuotaAction = func(all ...index.QuotaAction) { batches = append(batches, slices.Clone(all)) }
+	tt := configTester(t, v)
+	flip(t, tt, "Claude")
+	flip(t, tt, "Claude")
+	source := quota.Source{Client: "claude", Profile: "p", Subscription: "claude", Account: "claude-p"}
+	if len(batches) != 2 || !slices.Equal(batches[0], []index.QuotaAction{{Source: source, Enable: true}}) || !slices.Equal(batches[1], []index.QuotaAction{{Source: source}}) {
+		t.Fatalf("rapid toggle lost a press: %+v", batches)
 	}
 }

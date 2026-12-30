@@ -3,6 +3,7 @@ package pages
 import (
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -40,25 +41,88 @@ func joinWords(words ...string) string {
 	return strings.Join(slices.DeleteFunc(words, func(s string) bool { return s == "" }), "  ")
 }
 
-func (t chartTip) over(anchor ui.Element) {
+// Keep the focused and pinned readings by time, not column number. When
+// today's chart rolls forward, a column can belong to a different hour.
+type chartReader struct {
+	tool   *ui.Signal[string]
+	window *ui.Context
+	scope  Selection
+	focus  *ui.Signal[time.Time]
+	pinned time.Time
+	open   *ui.Signal[bool]
+}
+
+var pnReader chartReader
+
+func (r *chartReader) show(scope Selection) {
+	if c := ui.Current(); r.window != c || r.scope != scope {
+		*r = chartReader{window: c, scope: scope, tool: ui.NewSignal(""), focus: ui.NewSignal(time.Time{})}
+	}
+}
+
+// isolate closes a pinned reading before its series can disappear.
+func (r *chartReader) isolate(filter *ui.Signal[string], name string) {
+	if r.open != nil {
+		r.open.Set(false)
+	}
+	if filter.Peek() == name {
+		name = ""
+	}
+	filter.Set(name)
+}
+
+func (r *chartReader) pin(at time.Time) *ui.Signal[bool] {
+	if r.pinned.Equal(at) && r.open != nil {
+		return r.open
+	}
+	return ui.NewSignal(false)
+}
+
+const chartHintSize = 11
+
+// Each chart is one Tab stop. Arrows move the focus between its readings.
+// A pinned reading stays beside its date while the pointer moves away.
+func (t chartTip) inspect(anchor ui.Element, at time.Time, place ui.Placement) {
+	pin := pnReader.pin(at)
+	toggle := func() {
+		if pnReader.open != nil && pnReader.open != pin {
+			pnReader.open.Set(false)
+		}
+		pnReader.pinned, pnReader.open = at, pin
+		pin.Set(!pin.Peek())
+	}
+	anchor.FocusBind(pnReader.focus, at).Label(Say("查看 ", "Inspect ")+t.head).OnShortcut(0, ui.KeySpace, toggle).
+		OnPointer(func(ev ui.PointerEvent) {
+			if ev.Button == 1 && ev.Kind == ui.PointerRelease {
+				toggle()
+			}
+		})
 	ui.TooltipBase(anchor, t.text(), func(box ui.Element) {
-		box.Style(s.Padding(8, 12), s.Radius(pnRadius), s.Background(pnRaise), s.Gap(3), s.MinWidth(120),
-			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(8, 12, 18, .4)}))
-		if t.columns[1] == "" {
-			t.line(func() { pnText(t.head, 12, pnMute) }, "", t.sum)
-		} else {
-			t.line(func() { pnText(t.head, 12, pnMute) }, t.columns[0], t.columns[1])
-		}
-		for _, r := range t.rows {
-			t.line(func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(1), s.Background(r.tone))
-				pnText(r.name, 12, pnSub).Style(s.NoWrap(true))
-			}, r.aside, r.value)
-		}
-		if t.more != "" {
-			t.line(func() { pnText(t.more, 12, pnMute) }, "", "")
-		}
+		t.draw(box)
+		pnText(Say("空格或右键固定", "Space or right-click to pin"), chartHintSize, pnMute)
 	})
+	ui.PopoverBase(anchor, pin, func(box ui.Element) {
+		t.draw(box)
+		pnText(Say("Esc 收起", "Esc to close"), chartHintSize, pnMute)
+	}, place)
+}
+
+func (t chartTip) draw(box ui.Element) {
+	box.Style(pnTipGround, s.Shadow(pnTipShade), s.Padding(8, 12), s.Gap(3), s.MinWidth(120))
+	if t.columns[1] == "" {
+		t.line(func() { pnText(t.head, 12, pnMute) }, "", t.sum)
+	} else {
+		t.line(func() { pnText(t.head, 12, pnMute) }, t.columns[0], t.columns[1])
+	}
+	for _, r := range t.rows {
+		t.line(func() {
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(1), s.Background(r.tone))
+			pnText(r.name, 12, pnSub).Style(s.NoWrap(true))
+		}, r.aside, r.value)
+	}
+	if t.more != "" {
+		t.line(func() { pnText(t.more, 12, pnMute) }, "", "")
+	}
 }
 
 func (t chartTip) line(name func(), aside, value string) {
@@ -75,3 +139,17 @@ func (t chartTip) line(name func(), aside, value string) {
 		ui.Row().Style(s.MinWidth(t.width), s.Justify(s.End)).Children(func() { pnDigitsText(value, 12, pnInk, s.Medium) })
 	})
 }
+
+// Enter follows the same path as clicking a day, including the way back.
+func chartEnter(strip ui.Element, brush *dayBrush, day int) {
+	if brush == nil || !brush.clicks(day) {
+		return
+	}
+	strip.OnShortcut(0, ui.KeyEnter, func() {
+		if !brush.press && !pnTime.turning() {
+			brush.follow(stretch{day, day + 1})
+		}
+	})
+}
+
+func (t chartTip) over(anchor ui.Element) { ui.TooltipBase(anchor, t.text(), t.draw) }

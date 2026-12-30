@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jinhuang712/tokenbit/src/adapter"
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
@@ -53,12 +54,17 @@ type file struct {
 	path, key, client, profile string
 	extraProfile, packed, db   bool
 	modified                   int64
+
+	subagent  bool                // of Claude Code
+	parent    *file               // the transcript that started it, if the layout tells
+	inherited adapter.ClaudeRoute // the route that it starts with
 }
 
 type Source struct {
 	OpenCodeLoginStore string `json:"opencode_login_store,omitempty"`
 	WindowStatus       string `json:"window_status,omitempty"`
 
+	Adapter      string         `json:"adapter,omitempty"` // empty for what Tokenbit reads by itself
 	Client       string         `json:"client"`
 	Profile      string         `json:"profile,omitempty"`
 	ProfileName  string         `json:"profile_name,omitempty"`
@@ -89,6 +95,9 @@ func sourceDirs(root Root) []string {
 
 func inventory(root profileRoot) ([]file, Source) {
 	src := Source{Client: root.Client, Profile: root.id, ProfileName: root.name, ExtraProfile: root.extra, Status: "not_found"}
+	if !meter.BuiltInClient(root.Client) {
+		return nil, src // only its adapter knows what in there is a log
+	}
 	var out []file
 	for _, dir := range sourceDirs(root.Root) {
 		// The desktop profile also contains browser storage. Only inspect the
@@ -186,7 +195,7 @@ func matchSourceFile(client, path, name string) sourceFileMatch {
 	case "antigravity", "antigravity-cli":
 		return sourceFileMatch{db: true, ok: strings.HasSuffix(name, ".db")}
 	default:
-		return sourceFileMatch{ok: true}
+		return sourceFileMatch{}
 	}
 }
 
@@ -201,12 +210,49 @@ func buildSourceFile(root profileRoot, path string, d fs.DirEntry, match sourceF
 			mod = max(mod, wal.ModTime().UnixNano())
 		}
 	}
+	f := locateSourceFile(root, path)
+	f.packed, f.db, f.modified = strings.HasSuffix(d.Name(), ".zst"), match.db, mod
+	return f, true
+}
+
+func locateSourceFile(root profileRoot, path string) file {
 	keyPath := filepath.ToSlash(path)
 	if root.extra {
 		keyPath = pathKey(path)
 	}
-	return file{
-		path: path, key: meter.Hash(root.Client + "|" + keyPath), client: root.Client, profile: root.id,
-		extraProfile: root.extra, packed: strings.HasSuffix(d.Name(), ".zst"), db: match.db, modified: mod,
-	}, true
+	f := file{path: path, key: meter.Hash(root.Client + "|" + keyPath), client: root.Client, profile: root.id, extraProfile: root.extra}
+	var above string
+	if above, f.subagent = claudeParentPath(root, path); above != "" {
+		parent := locateSourceFile(root, above)
+		f.parent = &parent
+	}
+	return f
+}
+
+// claudeParentPath reports a log of a subagent, and finds the transcript that
+// started it. Claude Code keeps a/subagents beside a.jsonl, with the logs in it
+// or, for a workflow, in folders further down.
+func claudeParentPath(root profileRoot, path string) (parent string, subagent bool) {
+	if root.Client != "claude" {
+		return "", false
+	}
+	for dir := filepath.Dir(path); isBelow(dir, root.Path); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) != "subagents" {
+			continue
+		}
+		if session := filepath.Dir(dir); isBelow(session, root.Path) {
+			return session + ".jsonl", true
+		}
+		return "", true
+	}
+	return "", false
+}
+
+func isBelow(path, root string) bool {
+	return rootedAt(path, root) && !rootedAt(root, path)
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }

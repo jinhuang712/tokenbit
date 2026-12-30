@@ -7,6 +7,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/jinhuang712/tokenbit/src/index"
 )
 
 // A year of activity, a column for each week from Monday and a small square
@@ -31,7 +33,11 @@ const (
 // chart anew under the pointer, so it is kept outside.
 var heatDay = ui.NewSignal(time.Time{})
 
-func pnActivity(v *Screen) {
+// pnActivity only tells of its days.
+func pnActivity(v *Screen) { pnActivityNav(v, nil) }
+
+// pnActivityNav is the activity whose days with use lead to their figures.
+func pnActivityNav(v *Screen, nav func(Selection)) {
 	days := pnWholeWeeks(v.Days)
 	if len(days) == 0 {
 		return
@@ -39,26 +45,41 @@ func pnActivity(v *Screen) {
 	used, streak := heatFacts(days)
 	h := newHeat(days)
 	ui.Column().Style(s.Width(s.Fill), s.Shrink(0), s.Gap(14)).Children(func() {
-		pnPlotTitle(Say("活跃度", "Activity"), func() {
+		pnPlotTitle("activity", Say("活跃度", "Activity"), func() {
 			ui.Spacer()
 			ui.Dynamic(func() { pnHeatReading(days, heatDay.Get(), used, streak) })
 		})
-		chart := ui.Box().Style(s.Width(s.Fill)).Measure(func(width, _ float32) (w, t float32) { return width, h.scale(width).height() + pnPlotFoot })
-		chart.Label(Say("近一年活跃度，", "Activity of the last year: ") + usedDays(used)).Draw(h.draw)
-		point := func(day time.Time) {
-			if !day.Equal(heatDay.Peek()) {
-				heatDay.Set(day)
-				chart.Repaint()
-			}
+		chart := newHeatChart(h, used)
+		if nav != nil {
+			(&heatLink{v: v, nav: nav, heat: h, chart: chart}).on()
 		}
-		chart.OnPointerMove(func(x, y float32) { point(h.at(chart.LayoutBounds().W, x, y)) })
-		chart.OnHover(func(in bool) {
-			if !in {
-				point(time.Time{})
-			}
-		})
 	})
 }
+
+// heatChart is where the days are drawn, and read one at a time.
+type heatChart struct{ ui.Element }
+
+func newHeatChart(h heat, used int) heatChart {
+	chart := heatChart{ui.Box().Style(s.Width(s.Fill)).Measure(func(width, _ float32) (w, t float32) { return width, h.scale(width).height() + pnPlotFoot })}
+	chart.Label(Say("近一年活跃度，", "Activity of the last year: ") + usedDays(used)).Draw(h.draw)
+	chart.OnPointerMove(func(x, y float32) { chart.read(h.at(chart.LayoutBounds().W, x, y)) })
+	chart.OnHover(func(in bool) {
+		if !in {
+			chart.read(time.Time{})
+		}
+	})
+	return chart
+}
+
+// read tells of a day, or of the whole year for none.
+func (c heatChart) read(day time.Time) {
+	if !day.Equal(heatDay.Peek()) {
+		heatDay.Set(day)
+		c.Repaint()
+	}
+}
+
+func heatDayName(at time.Time) string { return at.Format(dayLayout()) + " " + pnWeekdayName(at) }
 
 func usedDays(n int) string { return Amount(int64(n), "天有用量", "active day") }
 
@@ -92,21 +113,21 @@ func pnHeatReading(days []point, at time.Time, used, streak int) {
 	}
 	d := days[i]
 	row.Children(func() {
-		pnText(d.At.Format(dayLayout())+" "+pnWeekdayName(d.At), 12, pnMute).Style(s.FontFeatures(pnDigits))
+		pnText(heatDayName(d.At), 12, pnMute).Style(s.FontFeatures(pnDigits))
 		if d.Total == 0 {
 			pnText(Say("没有记录", "No records"), 12, pnMute)
 			return
 		}
 		pnDigitsText(pnTotal(d.Total), 13, pnInk, s.Medium)
-		tools := pnToolsBySize(d.Tools)
-		for _, kind := range tools {
+		tools := pnToolsBySize(d)
+		for _, tool := range tools {
 			pnSpaceAside(2)
-			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(1), s.Background(pnTools[kind]))
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(1), s.Background(tool.tone))
 			if len(tools) == 1 { // its figure stands there already
-				pnText(pnToolNames[kind], 12, pnSub)
+				pnText(tool.name, 12, pnSub)
 				return
 			}
-			pnDigitsText(pnTotal(d.Tools[kind]), 12, pnSub, s.Regular)
+			pnDigitsText(pnTotal(tool.total), 12, pnSub, s.Regular)
 		}
 	})
 }
@@ -272,21 +293,21 @@ func pnWholeWeeks(days []point) []point {
 	if len(days) == 0 {
 		return nil
 	}
-	first := pnMonday(days[len(days)-1].At).AddDate(0, 0, -pnDaysInWeek*(pnHeatWeeks-1))
+	first := index.MidnightAfter(pnMonday(days[len(days)-1].At), -pnDaysInWeek*(pnHeatWeeks-1))
 	missing := daysBetween(first, days[0].At)
 	if missing <= 0 {
 		return days[-missing:]
 	}
 	out := make([]point, 0, missing+len(days))
 	for i := range missing {
-		out = append(out, point{At: first.AddDate(0, 0, i)})
+		out = append(out, point{At: index.MidnightAfter(first, i)})
 	}
 	return append(out, days...)
 }
 
 // pnMonday is the first day of the week of a day.
 func pnMonday(at time.Time) time.Time {
-	return at.AddDate(0, 0, -(int(at.Weekday())+pnDaysInWeek-1)%pnDaysInWeek)
+	return index.MidnightAfter(at, -(int(at.Weekday())+pnDaysInWeek-1)%pnDaysInWeek)
 }
 
 // pnHeatCuts splits the days that have a record into five even groups, so one

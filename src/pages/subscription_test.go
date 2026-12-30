@@ -38,7 +38,7 @@ func subscriptionScreen() *Screen {
 	return v
 }
 
-func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
+func TestSubscriptionShowsItsWorthAndItsModels(t *testing.T) {
 	p := openOverview(t, subscriptionScreen())
 	// The period keeps its figures while the table follows the range.
 	for _, text := range []string{"$9,630", "$4,125", "43%", "$2,170", "账号 1", "每周 $1,010", "账号 2", "每周 $1,160", "12 天前", "$519", "claude-3", "其余 3 个"} {
@@ -51,7 +51,7 @@ func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
 			t.Error("should not show", text)
 		}
 	}
-	p.Scroll(ui.Point{X: 600, Y: 400}, 0, 400) // the smallest window cuts the table
+	p.Scroll(ui.Point{X: 600, Y: 400}, 0, 2000) // the smallest window cuts the table
 	p.Advance(time.Second)
 	if err := p.Click("其余 3 个"); err != nil {
 		t.Fatal(err)
@@ -61,13 +61,26 @@ func TestSubscriptionLeadsWithItsWorth(t *testing.T) {
 	}
 }
 
+func TestWorthSaysPeriodInEnglish(t *testing.T) {
+	english(t)
+	p := openOverview(t, subscriptionScreen())
+	for _, text := range []string{"Est. API value, full", "Est. API value, used", "API value used (%)", "Est. API value, week"} {
+		if !p.HasText(text) {
+			t.Error("missing", text, p.Texts())
+		}
+	}
+	if _, ok := p.Find("Share of cycle value used 43%"); !ok {
+		t.Error("the line of blocks has another label")
+	}
+}
+
 func TestWorthSaysWhatItRestsOn(t *testing.T) {
 	v := subscriptionScreen()
 	want := "根据近 30 天的用量和额度数据估算\n账号 1 每周 $1,010（共 2 个时段，$470 至 $1,340）\n账号 2 每周 $1,160\n不包括其他电脑上的用量，因此结果会偏低"
 	if got := pnWorthTip(v); got != want {
 		t.Errorf("%q", got)
 	}
-	if got := pnElapsed(v.Expected, overviewNow); got != "本期 12/01 至 12/31，时间已过 70%" {
+	if got := pnElapsed(v.Expected, overviewNow); got != "账期 12/01 至 12/31，时间已过 70%" {
 		t.Errorf("%q", got)
 	}
 	v.Expected.LowerBound = true
@@ -80,6 +93,22 @@ func TestWorthSaysWhatItRestsOn(t *testing.T) {
 	}
 }
 
+func TestElapsedNamesTheQuotaMonth(t *testing.T) {
+	e := subscriptionScreen().Expected
+	check := func(want string) {
+		t.Helper()
+		if got := pnElapsed(e, overviewNow); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	e.QuotaMonth = true
+	check("额度月 12/01 至 12/31，时间已过 70%")
+	english(t)
+	check("Quota month: Dec 1 to Dec 31, with 70% of the time gone")
+	e.QuotaMonth = false
+	check("Billing cycle: Dec 1 to Dec 31, with 70% of the time gone")
+}
+
 func TestWorthWithoutAnEstimate(t *testing.T) {
 	v := subscriptionScreen()
 	v.Expected = &index.ExpectedValue{Used: v.Expected.Used}
@@ -87,7 +116,7 @@ func TestWorthWithoutAnEstimate(t *testing.T) {
 		t.Error(p.Texts())
 	}
 	v.Expected, v.Models = nil, nil
-	if p := openOverview(t, v); p.HasText("本期预估总值") || !p.HasText("所选时间内没有用量") {
+	if p := openOverview(t, v); p.HasText("整期等价估值") || !p.HasText("所选时间内没有用量") {
 		t.Error("a narrower filter has no worth of its own", p.Texts())
 	}
 }
@@ -97,7 +126,7 @@ func TestWorthOfAPlanWithPublishedLimits(t *testing.T) {
 	v := subscriptionScreen()
 	v.Select.Subscription = "opencode-go"
 	v.Expected = &index.ExpectedValue{
-		Basis: "published_limits", Models: []string{"deepseek-v4.1-flash"}, From: v.Expected.From, End: v.Expected.End,
+		Basis: "published_limits", QuotaMonth: true, Models: []string{"deepseek-v4.1-flash"}, From: v.Expected.From, End: v.Expected.End,
 		WeekUSD: &week, PeriodUSD: &month, UsedShare: &share, Used: index.Summary{Count: 195, Priced: 195, Estimate: &local},
 	}
 	p := openOverview(t, v)
@@ -111,6 +140,14 @@ func TestWorthOfAPlanWithPublishedLimits(t *testing.T) {
 	}
 	if tip := pnWorthTip(v); !strings.Contains(tip, "deepseek-v4.1-flash") {
 		t.Errorf("%q", tip)
+	}
+	// Without a reading of the month the share is of the usage here.
+	share, v.Expected.QuotaMonth = .0024, false
+	if p := openOverview(t, v); !p.HasText("$0.24") || !p.HasText("$100") || p.HasText("$32") {
+		t.Error(p.Texts())
+	}
+	if used, more, tip := pnWorthUsed(v.Expected); used != "$0.24" || more != "" || tip != "" {
+		t.Errorf("%q %q %q", used, more, tip)
 	}
 }
 
@@ -134,8 +171,10 @@ func TestSubscriptionRequestBringsItsModels(t *testing.T) {
 	if q := Request(Selection{Subscription: "claude"}, overviewNow); q.Group != "model" || !q.Inferred {
 		t.Fatalf("%+v", q)
 	}
-	if q := Request(Selection{}, overviewNow); q.Group != "" {
-		t.Fatalf("%+v", q)
+	for picked, inferred := range map[Subs]bool{"": false, bothPlans: true} { // which have no table of the models
+		if q := Request(Selection{Subscription: picked}, overviewNow); q.Group != "" || q.Inferred != inferred {
+			t.Fatalf("%+v", q)
+		}
 	}
 	r := index.Report{Groups: []index.Group{
 		{Key: "small", Total: 1}, {Key: "failed"}, {Key: "large", Total: 9},

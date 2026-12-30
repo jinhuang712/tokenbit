@@ -16,6 +16,10 @@ import (
 // error as one line. Neither repeats an argument or a path.
 
 func handleQueryError(out *json.Encoder, stderr io.Writer, err error) int {
+	if cycle, ok := errors.AsType[cycleError](err); ok {
+		doc := map[string]any{"error": errCycle, "reason": cycle.Reason, "has_previous": cycle.HasPrevious}
+		return encodeErrorDoc(out, stderr, doc, cycle.diagnostic(), exitError)
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		return encodeQueryError(out, stderr, "canceled", "tokenbit: query canceled", exitCanceled)
@@ -30,6 +34,22 @@ func handleQueryError(out *json.Encoder, stderr io.Writer, err error) int {
 	default:
 		return encodeQueryError(out, stderr, "index_unavailable", "tokenbit: local index unavailable", exitError)
 	}
+}
+
+const errCycle = "quota_cycle_unavailable"
+
+// cycleError is the answer to a request for a cycle that nothing tells of. A
+// report without figures could pass for one of no usage.
+type cycleError struct{ index.QuotaCycle }
+
+func (e cycleError) Error() string { return errCycle }
+
+func (e cycleError) diagnostic() string {
+	hint := `run "tokenbit windows" for each quota_cycle_group`
+	if e.HasPrevious {
+		hint = "--previous has the last completed one"
+	}
+	return "tokenbit: no such quota cycle: " + e.Reason + " (" + hint + ")"
 }
 
 func argDiagnostic(err error) string {
@@ -56,7 +76,12 @@ func flagReason(fs *flag.FlagSet, err error) string {
 }
 
 func encodeQueryError(out *json.Encoder, stderr io.Writer, code, diag string, exit int) int {
-	_ = out.Encode(map[string]any{"schema_version": schemaVersion, "error": code, "message": strings.TrimPrefix(diag, "tokenbit: ")})
+	return encodeErrorDoc(out, stderr, map[string]any{"error": code}, diag, exit)
+}
+
+func encodeErrorDoc(out *json.Encoder, stderr io.Writer, doc map[string]any, diag string, exit int) int {
+	doc["schema_version"], doc["message"] = schemaVersion, strings.TrimPrefix(diag, "tokenbit: ")
+	_ = out.Encode(doc)
 	if stderr != nil && diag != "" {
 		_, _ = io.WriteString(stderr, diag+"\n")
 	}

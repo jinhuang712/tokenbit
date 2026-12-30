@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,48 @@ func TestPriceCommandRejects(t *testing.T) {
 	}
 	if _, code := priceCLI(t, "price --help"); code != exitOK {
 		t.Fatal("no help")
+	}
+}
+
+// The prices of one provider are set and removed beside those of another, also
+// when they start on the same day.
+func TestPriceCommandByProvider(t *testing.T) {
+	t.Setenv("TOKENBIT_DATA_DIR", t.TempDir())
+	providers := func(prices []pricePerMillion) string {
+		var names []string
+		for _, v := range prices {
+			names = append(names, v.Provider+"="+strconv.FormatFloat(v.Input, 'f', -1, 64))
+		}
+		return strings.Join(names, " ")
+	}
+	for _, c := range []struct{ line, after string }{
+		{"price set --model m --input 1 --output 9 --from 2026-12-01", "=1"},
+		{"price set --model m --input 2 --output 9 --from 2026-12-01 --provider acme", "=1 acme=2"},
+		{"price set --model m --provider other --input 3 --output 9 --from 2026-12-01", "=1 acme=2 other=3"},
+		{"price set --model m --provider acme --input 4 --output 9 --from 2026-12-01", "=1 acme=4 other=3"},
+		{"price remove --model m --provider acme --from 2026-12-01", "=1 other=3"},
+		{"price remove --model m", "other=3"},
+	} {
+		doc, code := priceCLI(t, c.line)
+		if code != exitOK || providers(doc.After) != c.after {
+			t.Errorf("%s: %d, left %q, want %q", c.line, code, providers(doc.After), c.after)
+		}
+	}
+	if doc, _ := priceCLI(t, "price list --model m"); providers(doc.Local) != "other=3" {
+		t.Error("the list shows", providers(doc.Local))
+	}
+	for _, line := range []string{
+		"price remove --model m", "price remove --model m --provider acme", "price remove --model m --provider other --from 2026-12-02",
+		"price set --model m --provider /home/me --input 1 --output 2 --from 2026-12-01", "price remove --model m --provider @", "price list --provider other",
+	} {
+		if doc, code := priceCLI(t, line); code != exitInvalidArg || doc.Error != "invalid_arguments" {
+			t.Errorf("%s: %d %s", line, code, doc.Error)
+		}
+	}
+	if doc, _ := priceCLI(t, "price"); providers(doc.Local) != "other=3" {
+		t.Error("a rejected command changed something:", providers(doc.Local))
+	}
+	if doc := settingDocs[priceCommand].flags["provider"]; !strings.Contains(doc, "set:") || !strings.Contains(doc, "remove:") {
+		t.Errorf("the help says %q", doc)
 	}
 }

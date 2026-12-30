@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	glancePause = 10 * time.Second // between two readings while the panel is open
-	glanceRetry = time.Second      // until there is something to show
+	glancePause  = 10 * time.Second // between two readings while the panel is open
+	glanceRetry  = time.Second      // until there is something to show
+	glanceGap    = 6                // points between the menu bar icon and the panel
+	glanceRadius = 10               // continuous corner radius of the floating panel
 )
 
 // menuBar is the icon in the menu bar and the panel under it. The app goes on
@@ -26,14 +28,15 @@ const (
 type menuBar struct {
 	tray    *mygo.Tray
 	dir     string
-	open    func() // brings the main window
+	ways    pages.GlanceWays // to the main window
 	trouble func() string
 	view    *ui.Signal[*pages.Screen]
+	order   *pages.AccountOrder
 	panel   *mygo.Window // nil while it is closed
 	stop    func()       // ends the reading for the panel, nil while there is none
 }
 
-func newMenuBar(dir string, open func(), trouble func() string) (*menuBar, error) {
+func newMenuBar(dir string, ways pages.GlanceWays, trouble func() string, order *pages.AccountOrder) (*menuBar, error) {
 	icon, err := barIcon()
 	if err != nil {
 		return nil, err
@@ -42,7 +45,7 @@ func newMenuBar(dir string, open func(), trouble func() string) (*menuBar, error
 	if err != nil {
 		return nil, err
 	}
-	b := &menuBar{tray: tray, dir: dir, open: open, trouble: trouble, view: ui.NewSignal[*pages.Screen](nil)}
+	b := &menuBar{tray: tray, dir: dir, ways: ways, trouble: trouble, view: ui.NewSignal[*pages.Screen](nil), order: order}
 	tray.SetAccessibilityLabel("Tokenbit")
 	tray.OnClick(b.toggle)
 	tray.OnRightClick(b.menu)
@@ -72,13 +75,7 @@ func (b *menuBar) show(v *pages.Screen) {
 	if b.panel != nil {
 		return
 	}
-	panel := mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray: b.tray, Placement: mygo.PlacementBottom, Popover: true, Focusable: true, Shadow: true,
-		Width: pages.GlanceWidth, Height: pages.GlanceEmpty + pages.GlanceFoot, FitContent: true, BackgroundColor: "#1f2632",
-		Content: ui.View(func() {
-			ui.Dynamic(func() { pages.Glance(b.view.Get(), b.trouble(), b.leave) })
-		}),
-	})
+	panel := mygo.NewFlyout(b.flyoutOptions())
 	b.panel = panel
 	panel.OnClosed(func() {
 		if b.panel == panel { // and not one that was opened since
@@ -87,10 +84,40 @@ func (b *menuBar) show(v *pages.Screen) {
 	})
 }
 
+// flyoutOptions configures the menu bar panel as a non-activating flyout rather
+// than a macOS NSPopover: mygo activates the app to show a tray popover, which
+// raises an open main window over the user's current app or switches Spaces.
+func (b *menuBar) flyoutOptions() mygo.FlyoutOptions {
+	return mygo.FlyoutOptions{
+		Tray:            b.tray,
+		Placement:       mygo.PlacementBottom,
+		Gap:             glanceGap,
+		Focusable:       true,
+		Shadow:          true,
+		CornerRadius:    glanceRadius,
+		Width:           pages.GlanceWidth,
+		Height:          pages.GlanceEmpty + pages.GlanceFoot,
+		FitContent:      true,
+		BackgroundColor: "#1f2632",
+		Content:         ui.View(b.draw),
+	}
+}
+
+// draw fills the panel.
+func (b *menuBar) draw() {
+	pages.GlancePanelWith(b.view, b.trouble, pages.GlanceWays{Open: b.leave, Lead: b.lead}, b.order)
+}
+
 // leave goes from the panel to the main window.
 func (b *menuBar) leave() {
 	b.close()
-	b.open()
+	b.ways.Open()
+}
+
+// lead goes from a row of the panel to what it is about in the main window.
+func (b *menuBar) lead(to pages.Destination) {
+	b.close()
+	b.ways.Lead(to)
 }
 
 func (b *menuBar) close() {
@@ -112,7 +139,7 @@ func (b *menuBar) closed() {
 func (b *menuBar) menu() {
 	b.close()
 	b.tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: pages.Say("打开 Tokenbit", "Open Tokenbit"), Click: func(*mygo.MenuItem, *mygo.Window) { b.open() }},
+		{Label: pages.Say("打开 Tokenbit", "Open Tokenbit"), Click: func(*mygo.MenuItem, *mygo.Window) { b.ways.Open() }},
 		mygo.Separator(),
 		{Label: pages.Say("退出 Tokenbit", "Quit Tokenbit"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	}))

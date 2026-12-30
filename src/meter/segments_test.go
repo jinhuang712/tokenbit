@@ -44,7 +44,7 @@ func TestSplitQuotaNaturalReset(t *testing.T) {
 	}
 
 	// A reset with no readings after it closes the old segment. A later
-	// observed cycle can skip the gap without inheriting the old boundary.
+	// observed window can skip the gap without inheriting the old boundary.
 	got = SplitQuota(samples[:2], nil, now)
 	if len(got) != 1 || got[0].Active || !got[0].End.Equal(boundary) {
 		t.Fatalf("elapsed window = %+v", got)

@@ -23,7 +23,13 @@ type State struct {
 	Inventory   *Inventory `json:"reset_inventory,omitempty"`
 }
 
+// adapterOrigin begins the origin of every reading that an adapter was asked for.
+const adapterOrigin = "adapter:"
+
 func (s Source) Origin() string {
+	if s.Adapter != "" {
+		return adapterOrigin + s.Adapter
+	}
 	switch s.Client {
 	case "codex":
 		return "codex_rpc"
@@ -38,6 +44,9 @@ func (s Source) Origin() string {
 }
 
 func (s Source) Valid() bool {
+	if s.Adapter != "" {
+		return s.validForAdapter()
+	}
 	if !meter.ValidAccount(s.Account) || meter.Label(s.Profile) == "" || s.Client != "opencode" && s.KeyEnv != "" {
 		return false
 	}
@@ -57,9 +66,21 @@ func (s Source) Valid() bool {
 	return false
 }
 
+// validForAdapter checks that an adapter is asked for a subscription of its own.
+// It may use the login of any client for that.
+func (s Source) validForAdapter() bool {
+	owner, _, ok := meter.ParseExtID(s.Subscription)
+	return ok && owner == s.Adapter && meter.ValidExtSegment(s.Adapter) && meter.ValidClient(s.Client) &&
+		meter.Label(s.Profile) != "" && meter.ValidAccount(s.Account) && s.KeyEnv == ""
+}
+
 // One live binding per client profile and one query per shared account. Go
-// allows several explicitly named keys. Aliases never grant permission.
+// allows several explicitly named keys. Aliases never grant permission. What an
+// adapter is asked for only stands in the way of the very same query.
 func (s Source) Conflicts(b Source) bool {
+	if s.Adapter != "" || b.Adapter != "" {
+		return s == b
+	}
 	if s.Subscription != b.Subscription {
 		return false
 	}
@@ -81,15 +102,7 @@ func (s Source) Read(ctx context.Context, dir, profilePath, pin string) Result {
 	case "opencode":
 		return OpenCode(ctx, s, profilePath, pin)
 	case "claude":
-		now := time.Now().UTC()
-		if samples := claudeSamples(profilePath, s, now); len(samples) > 0 {
-			return Result{Samples: samples}
-		}
-		r := ReadClaude(dir, s, now)
-		if r.Code == errClaudeMissing.Error() && hasClaudeSamples(profilePath) {
-			r.Code = errClaudeStale.Error()
-		}
-		return r
+		return readClaudeWithSDK(ctx, s, claudeReadTarget{dir: dir, projects: profilePath, pin: pin, now: time.Now().UTC()})
 	}
 	return Result{Code: "unsupported_source"}
 }
@@ -104,6 +117,7 @@ const (
 	initialFailureBackoff = 30 * time.Second
 	maxFailureBackoff     = 15 * time.Minute
 	missingLoginRetry     = time.Minute
+	nearLimitPercent      = 90
 )
 
 // ownerMends are the failures that end when the owner signs in, or lets
@@ -117,6 +131,30 @@ var ownerMends = []string{
 // as the owner turns the check off and on.
 func (s State) OwnerMends() bool { return slices.Contains(ownerMends, s.Code) }
 
+// The ways in which the consent of the owner to ask an adapter ends. Nothing but
+// another press on the switch brings it back.
+const (
+	AdapterDisabled = "adapter_disabled"
+	AdapterRemoved  = "adapter_removed"
+	AdapterChanged  = "digest_mismatch"
+	AdapterCannot   = "unsupported_operation"
+)
+
+// AdapterReplaced says why a check did not go on: the owner turned it on for an
+// adapter that is another one now.
+const AdapterReplaced = "adapter_replaced"
+
+// Stopped reports a check of an adapter that waits for another press on its
+// switch, since whoever is asked, or signed in, is not whom the owner agreed to.
+func (s State) Stopped() bool {
+	return s.Adapter != "" && !s.Enabled && (s.Code == "account_changed" || s.Code == AdapterReplaced)
+}
+
+// Revokes reports a code that ends the grant of its source.
+func Revokes(code string) bool {
+	return code == AdapterDisabled || code == AdapterRemoved || code == AdapterChanged || code == AdapterCannot
+}
+
 // loginMissing reports that OpenCode has no key yet, which is seen without
 // asking anybody.
 func (s State) loginMissing() bool {
@@ -124,7 +162,28 @@ func (s State) loginMissing() bool {
 }
 
 func (s State) Due(now time.Time, manual bool) bool {
-	return s.Enabled && !now.Before(s.RetryAt) && (!now.Before(s.Next) || manual && now.Sub(s.LastAttempt) >= manualRefreshCooldown)
+	return s.Enabled && !now.Before(s.RetryAt) && (!now.Before(s.Next) || manual && !now.Before(s.manualGate()))
+}
+
+// manualGate is when the owner may ask again. Local-only Claude readings cost
+// nothing to check, while active CLI queries share the standard cooldown.
+func (s State) manualGate() time.Time {
+	if s.Asks("claude") && (s.Code == "" || claudeLocalCode(s.Code) || s.Code == "ok" && !s.Next.IsZero() && s.Next.Sub(s.LastAttempt) <= claudeRelayInterval) {
+		return time.Time{}
+	}
+	return s.LastAttempt.Add(manualRefreshCooldown)
+}
+
+func claudeLocalCode(code string) bool {
+	switch code {
+	case errClaudeMissing.Error(), errClaudeStale.Error(), errClaudeCache.Error(), errClaudeInvalid.Error(), errClaudeSource.Error():
+		return true
+	}
+	return false
+}
+
+func claudeLocalSamples(samples []meter.Sample) bool {
+	return len(samples) > 0 && !slices.ContainsFunc(samples, func(s meter.Sample) bool { return s.Origin == claudeSDKOrigin })
 }
 
 // NextDue returns the earliest time after now when this enabled binding will
@@ -134,10 +193,10 @@ func (s State) NextDue(now time.Time) time.Time {
 }
 
 // NextManualDue returns the earliest time after now when a manual refresh can
-// dispatch for this enabled binding, honoring RetryAt and manual cooldown.
+// dispatch for this enabled binding, honoring RetryAt and any manual cooldown.
 func (s State) NextManualDue(now time.Time) time.Time {
 	gate := s.Next
-	cooldown := s.LastAttempt.Add(manualRefreshCooldown)
+	cooldown := s.manualGate()
 	if gate.IsZero() || cooldown.Before(gate) {
 		gate = cooldown
 	}
@@ -164,12 +223,12 @@ func (s *State) Record(now time.Time, r Result) {
 	s.Code = r.Code
 	s.RetryAt = time.Time{}
 	var delay time.Duration
-	if len(r.Samples) == 0 {
+	if len(r.Samples)+len(r.Observations) == 0 {
 		delay = s.recordFailure(now, r.RetryAfter)
 	} else {
-		delay = s.recordSuccess(now, r.Samples)
+		delay = s.recordSuccess(now, r)
 	}
-	if s.Client == "claude" {
+	if s.Asks("claude") && (claudeLocalSamples(r.Samples) || len(r.Samples) == 0 && claudeLocalCode(s.Code)) {
 		delay = claudeRelayInterval
 	}
 	s.Next = now.Add(delay)
@@ -184,28 +243,48 @@ func (s *State) recordFailure(now time.Time, retryAfter time.Duration) time.Dura
 	if s.loginMissing() {
 		delay = missingLoginRetry
 	}
-	if s.Client != "claude" {
+	if !s.Asks("claude") || !claudeLocalCode(s.Code) {
 		s.RetryAt = now.Add(delay)
 	}
 	return delay
 }
 
-func (s *State) recordSuccess(now time.Time, samples []meter.Sample) time.Duration {
+func (s *State) recordSuccess(now time.Time, r Result) time.Duration {
 	s.Failures = 0
 	if s.Code == "" {
 		s.Code = "ok"
 	}
 	delay := defaultRefreshDelay
-	for _, sample := range samples {
-		if sample.AsOf.After(s.LastSuccess) {
-			s.LastSuccess = sample.AsOf
-		}
-		if sample.Used != nil && *sample.Used >= 90 {
-			delay = min(delay, nearLimitRefreshDelay)
-		}
-		if left := sample.Reset.Sub(now); left > 0 && left <= nearResetLead {
-			delay = min(delay, nearLimitRefreshDelay, max(manualRefreshCooldown, left+resetGraceDelay))
-		}
+	for _, sample := range r.Samples {
+		s.readAt(sample.AsOf)
+		delay = min(delay, refreshDelay(sample.Reset.Sub(now), sample.Used))
+	}
+	for _, o := range r.Observations {
+		s.readAt(o.AsOf)
+		delay = min(delay, refreshDelay(o.Reset.Sub(now), o.UsedShare()))
+	}
+	if s.Adapter != "" && r.RetryAfter > delay { // it answered, and asks for a longer pause
+		delay = r.RetryAfter
+		s.RetryAt = now.Add(delay)
+	}
+	return delay
+}
+
+func (s *State) readAt(at time.Time) {
+	if at.After(s.LastSuccess) {
+		s.LastSuccess = at
+	}
+}
+
+// refreshDelay is how long a reading serves, by the time that is left until its
+// reset and by how much is used, in percent.
+func refreshDelay(left time.Duration, used *float64) time.Duration {
+	delay := defaultRefreshDelay
+	if used != nil && *used >= nearLimitPercent {
+		delay = nearLimitRefreshDelay
+	}
+	if left > 0 && left <= nearResetLead {
+		delay = min(nearLimitRefreshDelay, max(manualRefreshCooldown, left+resetGraceDelay))
 	}
 	return delay
 }

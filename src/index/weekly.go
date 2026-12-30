@@ -29,8 +29,9 @@ type Weekly struct {
 	Subscriptions []WeekSubscription `json:"subscriptions"`
 	Speed         Change             `json:"tokens_per_second"`
 	Quota         Change             `json:"highest_weekly_used_percent"`
-	Refusals      Change             `json:"windows_refused"` // only the logs of Claude Code tell
-	Days          []WeekDay          `json:"-"`               // both weeks whole, up to now
+	Refusals      Change             `json:"windows_refused"`
+	RefusedBy     []string           `json:"-"` // the clients whose logs tell of Refusals
+	Days          []WeekDay          `json:"-"` // both weeks whole, up to now
 }
 
 // Change is one figure of both weeks. Null is unknown, which is not zero.
@@ -50,10 +51,11 @@ type WeekModel struct {
 // of its weekly quota that was used. Requests that say nothing about who pays
 // count for the subscription that their client points to.
 type WeekSubscription struct {
-	Subscription string `json:"subscription"`
-	USD          Change `json:"api_equivalent_usd"`
-	Partial      bool   `json:"partial_prices"`
-	Quota        Change `json:"highest_weekly_used_percent"`
+	Subscription              string `json:"subscription"`
+	USD                       Change `json:"api_equivalent_usd"`
+	Partial                   bool   `json:"partial_prices"`
+	PartialBefore, PartialNow bool   `json:"-"` // the columns behind the combined CLI flag
+	Quota                     Change `json:"highest_weekly_used_percent"`
 }
 
 // WeekDay is what a day was worth, by subscription.
@@ -229,6 +231,7 @@ func weekUses(ctx context.Context, tx *sql.Tx, f Filter, w weeks) ([]weekUse, er
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
+	catalog := f.described()
 	var out []weekUse
 	for rows.Next() {
 		var u weekUse
@@ -239,7 +242,7 @@ func weekUses(ctx context.Context, tx *sql.Tx, f Filter, w weeks) ([]weekUse, er
 			return nil, err
 		}
 		u.at = time.UnixMilli(stamp)
-		if candidate := Candidate(client, connection); u.subscription == "unknown" && open && candidate != "" {
+		if candidate := catalog.Candidate(client, connection); u.subscription == "unknown" && open && f.infers(candidate) {
 			u.subscription = candidate
 		}
 		out = append(out, u)
@@ -296,8 +299,8 @@ func (v *Weekly) sum(uses []weekUse, w weeks) {
 		return cmp.Or(cmp.Compare(b.Tokens.size(), a.Tokens.size()), cmp.Compare(a.Model, b.Model))
 	})
 	for sub, s := range subs {
-		partial := s.priced != s.count
-		v.Subscriptions = append(v.Subscriptions, WeekSubscription{Subscription: sub, USD: s.usd(), Partial: partial})
+		before, now := s.priced[sideBefore] != s.count[sideBefore], s.priced[sideNow] != s.count[sideNow]
+		v.Subscriptions = append(v.Subscriptions, WeekSubscription{Subscription: sub, USD: s.usd(), Partial: before || now, PartialBefore: before, PartialNow: now})
 	}
 	slices.SortFunc(v.Subscriptions, func(a, b WeekSubscription) int {
 		return cmp.Or(cmp.Compare(known(b.USD.Now), known(a.USD.Now)), cmp.Compare(known(b.USD.Before), known(a.USD.Before)), cmp.Compare(a.Subscription, b.Subscription))
@@ -318,7 +321,7 @@ func (v *Weekly) day(day time.Time) *WeekDay {
 // weeklySpeeds averages each model and all of them. It reads the days that
 // the model page reads, so both leave out the same replies.
 func (r *Report) weeklySpeeds(ctx context.Context, tx *sql.Tx, f Filter, w weeks) error {
-	if first := firstModelDay(w.until.Local()); first.Before(*f.From) {
+	if first := firstReferenceDay(w.until.Local()); first.Before(*f.From) {
 		f.From = &first
 	}
 	f.Group = "model"
@@ -362,11 +365,14 @@ func (r *Report) weeklyQuotas(ctx context.Context, tx *sql.Tx, f Filter, w weeks
 	q.WriteString(`WITH reading AS (SELECT stamp,CAST(sample AS TEXT) AS j FROM windows WHERE stamp>=? AND stamp<? AND (stamp<? OR stamp>=?))
  SELECT coalesce(json_extract(j,'$.subscription'),''),max(stamp),max(json_extract(j,'$.used_percent')) FROM reading
  WHERE json_extract(j,'$.window_minutes')=? AND json_extract(j,'$.used_percent') BETWEEN 0 AND 100`)
-	for _, only := range [][2]string{{" AND json_extract(j,'$.subscription')=?", f.Subscription}, {" AND json_extract(j,'$.account')=?", f.Account}} {
-		if only[1] != "" {
-			q.WriteString(only[0])
-			args = append(args, only[1])
-		}
+	if f.hasSubscriptionFilter() {
+		only, picked := anyOf("json_extract(j,'$.subscription')", f.subscriptionList())
+		q.WriteString(" AND " + only)
+		args = append(args, picked...)
+	}
+	if f.Account != "" {
+		q.WriteString(" AND json_extract(j,'$.account')=?")
+		args = append(args, f.Account)
 	}
 	q.WriteString(" GROUP BY 1,stamp>=? ORDER BY 1")
 	rows, err := tx.QueryContext(ctx, q.String(), append(args, w.from.UnixMilli())...)
@@ -399,16 +405,16 @@ func (v *Weekly) subscription(name string) *WeekSubscription {
 	return &v.Subscriptions[i]
 }
 
-// weeklyRefusals counts the windows in which Claude refused to go on. Many
-// sessions run into one limit, so it counts once, when it was first met.
+// weeklyRefusals counts the windows in which a client was refused. Many sessions
+// run into one limit, so it counts once, when it was first met.
 func (r *Report) weeklyRefusals(w weeks) {
 	type window struct {
-		profile, period string
-		reset           time.Time
+		client, profile, period string
+		reset                   time.Time
 	}
 	first := map[window]time.Time{}
 	for _, hit := range r.Rejections {
-		k := window{hit.Profile, hit.Period, hit.Reset.UTC()}
+		k := window{hit.Client, hit.Profile, hit.Period, hit.Reset.UTC()}
 		if at, ok := first[k]; !ok || hit.AsOf.Before(at) {
 			first[k] = hit.AsOf
 		}
@@ -418,24 +424,44 @@ func (r *Report) weeklyRefusals(w weeks) {
 		return
 	}
 	var n [sides]float64
-	for _, at := range first {
+	for k, at := range first {
 		if side, ok := w.side(at); ok {
 			n[side]++
 		}
+		if !slices.Contains(r.Weekly.RefusedBy, k.client) {
+			r.Weekly.RefusedBy = append(r.Weekly.RefusedBy, k.client)
+		}
 	}
+	slices.Sort(r.Weekly.RefusedBy)
 	r.Weekly.Refusals = Change{&n[sideBefore], &n[sideNow]}
 }
 
 // Midnight is when the day of t began, in the zone of t.
-func Midnight(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+func Midnight(t time.Time) time.Time { return MidnightAfter(t, 0) }
+
+// MidnightAfter is when the day began that is so many days after the one of t.
+// In Chile and a few other places the clock goes on at midnight, and the day
+// begins at one. In Jordan it went back to midnight, and the day began with the
+// first of the two.
+func MidnightAfter(t time.Time, days int) time.Time {
+	noon := time.Date(t.Year(), t.Month(), t.Day()+days, 12, 0, 0, 0, t.Location())
+	start := time.Date(noon.Year(), noon.Month(), noon.Day(), 0, 0, 0, 0, t.Location())
+	if start.Day() != noon.Day() { // Date fell back to the evening before
+		_, start = start.ZoneBounds()
+	}
+	if last := start.Add(-time.Nanosecond); last.Day() == noon.Day() { // Date took the second midnight
+		_, was := last.Zone()
+		_, is := start.Zone()
+		start = start.Add(time.Duration(is-was) * time.Second)
+	}
+	return start
 }
 
 // WeekRange is the week that lies that many weeks back, from Monday to Monday. This week ends now.
 func WeekRange(now time.Time, week int) (time.Time, time.Time) {
 	now = now.Local()
-	from := Midnight(now).AddDate(0, 0, -(int(now.Weekday())+6)%7-7*week)
-	until := from.AddDate(0, 0, 7)
+	from := MidnightAfter(now, -(int(now.Weekday())+6)%7-7*week)
+	until := MidnightAfter(from, 7)
 	if week == 0 {
 		until = now
 	}

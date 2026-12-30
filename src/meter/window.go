@@ -24,17 +24,26 @@ type Sample struct {
 }
 
 func (s Sample) Valid() bool {
-	if s.Used == nil || !(*s.Used >= 0 && *s.Used <= 100) || s.AsOf.IsZero() || s.Minutes <= 0 || s.Minutes > 525600 {
+	if s.Used == nil || !(*s.Used >= 0 && *s.Used <= 100) || s.AsOf.IsZero() || s.Minutes <= 0 || s.Minutes > maxWindowMinutes {
 		return false
 	}
 	return s.Reset.IsZero() || s.Reset.After(s.AsOf) && s.Reset.Sub(s.AsOf) <= time.Duration(s.Minutes+1)*time.Minute
 }
 func (s Sample) Group() string {
+	adapter, _, _ := ParseExtID(s.Subscription)
+	return s.groupOf(adapter)
+}
+
+// groupOf keeps what an adapter reads apart from every reading of Tokenbit's.
+func (s Sample) groupOf(adapter string) string {
 	key := s.Subscription + "|" + s.Account + "|" + s.Pool + "|" + strconv.FormatInt(s.Minutes, 10)
 	// A desktop organization is not proof of a Claude Code login, even if a
 	// manually chosen account label happens to equal its opaque identifier.
 	if s.Origin == "claude_history" {
 		key = "claude_history|" + key
+	}
+	if adapter != "" {
+		key = "adapter|" + adapter + "|" + key
 	}
 	return Hash(key)
 }
@@ -43,6 +52,7 @@ func (s Sample) Key() string { return Hash(s.Group() + "|" + s.Reset.UTC().Forma
 type Window struct {
 	Sample
 	Key        string     `json:"key"`
+	CycleGroup string     `json:"quota_cycle_group,omitempty"` // the Group, by which to ask for the usage of a cycle
 	Stale      bool       `json:"stale"`
 	Remaining  *float64   `json:"remaining_percent"`
 	Reason     string     `json:"status"`
@@ -52,6 +62,7 @@ type Window struct {
 	Risk       bool       `json:"risk"`
 	Muted      bool       `json:"muted"`
 	Alert      bool       `json:"-"`
+	CycleBegan time.Time  `json:"-"` // by schedule, whatever was confirmed since; the index finds the one of a month
 }
 
 const WindowTTL = 15 * time.Minute
@@ -138,6 +149,60 @@ func (s Sample) Opened(since time.Time) time.Time {
 		return since
 	}
 	return opened
+}
+
+// CycleStart is when the cycle that ends with the reset of this reading began: a
+// whole window before, or the last reset that was confirmed since. It is zero
+// for a reading without a reset.
+func (s Sample) CycleStart(resets []Reset) time.Time {
+	if s.Reset.IsZero() {
+		return time.Time{}
+	}
+	start := s.Reset.Add(-s.length())
+	if s.Period == "monthly" {
+		start = MonthBefore(s.Reset.Local())
+	}
+	return s.restarted(start, resets)
+}
+
+// CycleStart goes by the schedule that the readings before showed, if any.
+func (w Window) CycleStart(resets []Reset) time.Time {
+	if w.CycleBegan.IsZero() {
+		return w.Sample.CycleStart(resets)
+	}
+	return w.restarted(w.CycleBegan, resets)
+}
+
+func (s Sample) restarted(start time.Time, resets []Reset) time.Time {
+	if confirmed := s.LatestReset(resets, s.AsOf).At; confirmed.After(start) {
+		return confirmed
+	}
+	return start
+}
+
+// MonthBefore is the same time on the same day a month earlier, or on the last
+// day of a month that is too short for it.
+func MonthBefore(at time.Time) time.Time { return monthDay(at, -1, at.Day()) }
+
+func monthDay(at time.Time, months, day int) time.Time {
+	last := time.Date(at.Year(), at.Month()+time.Month(months)+1, 0, 12, 0, 0, 0, at.Location())
+	return time.Date(last.Year(), last.Month(), min(day, last.Day()), at.Hour(), at.Minute(), at.Second(), at.Nanosecond(), at.Location())
+}
+
+// MonthUntil is when the month that ended at one reset began, by the reset after
+// it: 31 January and 28 February are both due on the 31st. It is false where no
+// day of the month puts the two one month apart, here or in UTC.
+func MonthUntil(reset, next time.Time) (began time.Time, ok bool) {
+	for _, zone := range [...]*time.Location{time.Local, time.UTC} {
+		for _, shift := range [...]time.Duration{0, resetTolerance} { // seconds can lie across midnight
+			a, b := reset.Add(shift).In(zone), next.Add(shift).In(zone)
+			day := max(a.Day(), b.Day())
+			if b.Day() == monthDay(b, 0, day).Day() && SameReset(a, monthDay(b, -1, day)) {
+				return monthDay(a, -1, day).Add(-shift), true
+			}
+		}
+	}
+	return time.Time{}, false
 }
 
 // RecentSpan is how much of the window counts as recent.

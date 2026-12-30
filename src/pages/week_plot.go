@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/jinhuang712/tokenbit/src/index"
 )
 
 var pnWeekGrey = s.Hex("#7f8ca0") // the line of the week before
@@ -19,9 +21,9 @@ type weekPlot struct {
 }
 
 func (d weekPlot) show() {
-	d.dailyPlot = dailyPlot{days: d.week.days, height: pnWeekPlot, line: pnBright, tones: pnWeekTones, split: func(i int) []int64 { return d.week.kinds[i][:] }}
+	d.dailyPlot = dailyPlot{days: d.week.days, height: pnWeekPlot, tones: d.week.tones(), blockAlpha: pnWeekBlocks, split: func(i int) []int64 { return d.week.kinds[i] }}
 	d.top, d.tick = pnCeil(d.week.top())
-	d.move(pnMoves)
+	d.rise = pnMoves.row("day ", d.heights())
 	d.earlier = pnMoves.row("before ", d.beforeHeights())
 	first := d.days[0].At
 	ui.ZStack().Style(s.Width(s.Fill), s.Height(pnWeekPlot+pnPlotFoot)).Children(func() {
@@ -33,19 +35,18 @@ func (d weekPlot) show() {
 					d.in(pnStripFrame(r, i, pnDaysInWeek)).drawPointed(p, i)
 				}
 			})
-			weekDayTip(d.week, first, i).over(strip)
+			weekDayTip(d.week, first, i).inspect(strip, index.MidnightAfter(first, i), pnTipAside(i, pnDaysInWeek))
 		})
 	})
 }
 
 func (d weekPlot) in(r ui.Rect) weekPlot {
-	d.dailyPlot = d.dailyPlot.in(r)
-	d.step = (d.box.W - pnBlock) / (pnDaysInWeek - 1)
+	d.dayScale = scaleDays(r, pnDaysInWeek, d.height)
 	return d
 }
 
 func (d weekPlot) draw(p *ui.Painter) {
-	d.frame(p)
+	d.now = nowAll(p, d.rise)
 	for v := d.tick; v <= d.top && v <= 2*d.tick; v += d.tick {
 		label := pnPlotLabel(p, pnAxisUSD(int64(v)))
 		p.Text(label, d.box.X-pnAxisRoom, d.y(int64(v))-label.Height/2, pnMute)
@@ -104,7 +105,7 @@ func (d weekPlot) drawEnd(p *ui.Painter) {
 }
 
 func (d weekPlot) drawWeekday(p *ui.Painter, day int, c s.Color) {
-	label := pnPlotLabel(p, pnWeekdayName(d.days[0].At.AddDate(0, 0, day)))
+	label := pnPlotLabel(p, pnWeekdayName(index.MidnightAfter(d.days[0].At, day)))
 	left := d.x(day) - label.Width/2
 	switch day {
 	case 0:

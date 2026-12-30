@@ -16,6 +16,7 @@ func change(before, now float64) index.Change { return index.Change{Before: &bef
 // reportScreen is a Tuesday afternoon: two days of this week beside a whole
 // week before it.
 func reportScreen() *Screen {
+	speed, quotaUsed := 48.4, 53.
 	monday := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
 	usd, was := 450.0, 100.0
 	v := &Screen{
@@ -25,13 +26,13 @@ func reportScreen() *Screen {
 	v.Weekly = &index.Weekly{
 		Models: []index.WeekModel{
 			{Model: "claude-fable-5-2", Tokens: change(900_000, 0)},
-			{Model: "gpt-6.3-astra", Tokens: change(0, 3_000_000), Speed: index.Change{Now: new(48.4)}},
+			{Model: "gpt-6.3-astra", Tokens: change(0, 3_000_000), Speed: index.Change{Now: &speed}},
 			{Model: "gemini-4-neon", Tokens: change(100_000, 1_000_000), Speed: change(170, 153)},
 			{Model: "small", Tokens: change(0, 10)},
 		},
 		Subscriptions: []index.WeekSubscription{
 			{Subscription: "chatgpt", USD: change(20, 300), Quota: change(64, 98)},
-			{Subscription: "claude", USD: change(80, 150), Partial: true, Quota: index.Change{Now: new(53.0)}},
+			{Subscription: "claude", USD: change(80, 150), Partial: true, PartialNow: true, Quota: index.Change{Now: &quotaUsed}},
 			{Subscription: "opencode-go", USD: change(0, .24)},
 		},
 		Speed: change(137, 102), Quota: change(64, 98), Refusals: change(6, 1),
@@ -63,9 +64,9 @@ func TestReportSetsBothWeeksSideBySide(t *testing.T) {
 	}
 	want := []string{
 		"用量 1.0M 5.0M 5 倍", "  gpt-6.3-astra — 3.0M 新增", "  gemini-4-neon 100.0K 1.0M 10 倍", "  claude-fable-5-2 900.0K — −100%",
-		"等价估值 $100 $450+ 4 倍", "  ChatGPT $20 $300 15 倍", "  Claude $80 $150+ +88%",
+		"等价估值 $100 $450+ —", "  ChatGPT $20 $300 15 倍", "  Claude $80 $150+ —",
 		"平均速度 137 102 −26%", "  gpt-6.3-astra — 48 —", "  gemini-4-neon 170 153 −10%",
-		"每周额度 64% 98% +34", "  ChatGPT 64% 98% +34", "  Claude — 53% —",
+		"每周额度 64% 98% +34 个百分点", "  ChatGPT 64% 98% +34 个百分点", "  Claude — 53% —",
 		"触发限额 6 次 1 次 −5",
 	}
 	if !slices.Equal(got, want) {
@@ -99,11 +100,12 @@ func TestReportDays(t *testing.T) {
 }
 
 func TestReportWithoutAWeekBefore(t *testing.T) {
+	speed := 48.4
 	v := reportScreen()
 	v.Previous = stats{}
 	w := v.Weekly
 	w.Models, w.Subscriptions, w.Days = w.Models[1:2], w.Subscriptions[:1], w.Days[2:]
-	w.Subscriptions[0].USD, w.Speed, w.Refusals = change(0, 450), index.Change{Now: new(48.4)}, index.Change{}
+	w.Subscriptions[0].USD, w.Speed, w.Refusals = change(0, 450), index.Change{Now: &speed}, index.Change{}
 	text := reportTester(t, v).Texts()
 	if !slices.Contains(text, "新增") || !slices.Contains(text, "上周同期") || slices.Contains(text, "触发限额") {
 		t.Fatal(text)
@@ -126,5 +128,14 @@ func TestReportSwitchesTheWeek(t *testing.T) {
 	press(t, tt, "上周")
 	if went.Page != "report" || went.Week != 1 {
 		t.Fatal(went)
+	}
+}
+
+// A week before 13 September is the day that begins at one in Chile.
+func TestReportDaysWithoutAMidnight(t *testing.T) {
+	inZone(t, "America/Santiago")
+	monday := time.Date(2026, 9, 7, 0, 0, 0, 0, time.Local)
+	if tip := weekDayTip(weekDays{}, monday, 6); tip.columns != [2]string{"09/06", "09/13"} {
+		t.Error(tip.columns)
 	}
 }

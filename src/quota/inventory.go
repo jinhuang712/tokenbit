@@ -35,7 +35,7 @@ func (i *Inventory) Fresh(now time.Time) bool {
 // Credits apply to the account. Only project individual standard Codex
 // windows, never special pools or the sum of overlapping windows.
 func (s State) CreditsFor(a meter.Sample, now time.Time) *Inventory {
-	if s.Client != "codex" || !s.Enabled || !s.Valid() || s.Account != a.Account || s.Subscription != a.Subscription {
+	if !s.Asks("codex") || !s.Enabled || !s.Valid() || s.Account != a.Account || s.Subscription != a.Subscription {
 		return nil
 	}
 	// Codex logs and authenticated RPCs attest the same account across

@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jinhuang712/tokenbit/src/pages"
@@ -27,4 +29,22 @@ func TestWindowFitsASmallScreen(t *testing.T) {
 			t.Errorf("a screen of %d gives %d instead of %d", room, got, want)
 		}
 	}
+}
+
+// The index fails while a refresh runs. The window says so, and its button does
+// not wait for an end that never comes.
+func TestAFailureOfTheIndexEndsTheRefresh(t *testing.T) {
+	d := openDesk(t, t.TempDir())
+	onMain(func() { d.gate.Arrive(&pages.Screen{Refreshing: true, Refresh: func() {}}) })
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.watch(t.Context(), filepath.Join(file, "no folder"), t.TempDir())
+	eventually(t, "the failure", func() bool { return d.failure.Peek() != "" })
+	onMain(func() {
+		if v := d.gate.View.Peek(); v.Refreshing || v.Refresh != nil {
+			t.Error("the window goes on refreshing")
+		}
+	})
 }

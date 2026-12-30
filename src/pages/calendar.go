@@ -28,6 +28,7 @@ const (
 	pnClocksAbove = 2  // half hours above the picked one
 	pnHalfHour    = 30
 	pnOutline     = 2.5 // from the days to the line around them
+	pnEndIcon     = 14  // of the tabs and of the total
 )
 
 func pnEndPanel(v *Screen, nav func(Selection), end rangeEnd) {
@@ -52,13 +53,18 @@ func pnEndPanel(v *Screen, nav func(Selection), end rangeEnd) {
 
 // pnEndTabs are the ways to set an end. Only the later one can be now.
 func pnEndTabs(v *Screen, nav func(Selection), end rangeEnd) {
-	look := map[bool]tabLook{true: {pnInk, pnMarkInk}, false: {pnMute, pnPanel}}
+	look := map[bool]tabLook{
+		true: {s.TextColor(pnInk), s.Background(pnMarkInk)},
+		false: {pnTouchInk(pnMute, pnSub, pnInk), s.Of(
+			s.Background(pnPanel), s.GroupHover(s.Background(pnPanelPick), pnLitAtOnce), s.GroupPressed(s.Background(pnIcon), pnLitAtOnce), pnFadesAway,
+		)},
+	}
 	ago := pnTime.ago.Get()
 	ui.Row().Style(s.Width(s.Fill), s.Gap(22)).Children(func() {
-		look[!ago].draw(Say("具体时间", "Date and time"), func() { pnTime.ago.Set(false) })
-		look[ago].draw(Say("相对时间", "Time ago"), func() { pnTime.ago.Set(true) })
+		look[!ago].draw("calendar", Say("具体时间", "Date and time"), func() { pnTime.ago.Set(false) })
+		look[ago].draw("history", Say("相对时间", "Time ago"), func() { pnTime.ago.Set(true) })
 		if end == rangeUntil {
-			look[false].draw(Say("现在", "Now"), func() {
+			look[false].draw("latest", Say("现在", "Now"), func() {
 				r := v.span().custom(pnNow(v))
 				r.Until = 0
 				pnTime.leave(v, nav, r)
@@ -67,12 +73,15 @@ func pnEndTabs(v *Screen, nav func(Selection), end rangeEnd) {
 	})
 }
 
-type tabLook struct{ ink, line s.Color }
+type tabLook struct{ ink, line s.Attr }
 
-func (l tabLook) draw(name string, tap func()) {
-	pnTap(ui.Column().Label(name), tap).Style(s.Gap(6)).Children(func() {
-		pnBold(name, 13, l.ink, true)
-		ui.Box().Style(s.Width(s.Fill), s.Height(1.5), s.Background(l.line))
+func (l tabLook) draw(icon, name string, tap func()) {
+	pnTap(ui.Column().Group().Label(name), tap).Style(s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			svgIcon("ui/"+icon, pnEndIcon, pnMute).Style(l.ink)
+			pnBold(name, 13, pnMute, true).Style(s.NoWrap(true), l.ink)
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1.5), l.line)
 	})
 }
 
@@ -100,6 +109,7 @@ func pnEndFoot(v *Screen, end rangeEnd) {
 			total, known = v.Total.Token, true
 		}
 		if known {
+			glyph("token", pnEndIcon, pnIcon)
 			pnDigitsText(pnTotal(total), 13, pnInk, s.Medium)
 		}
 	})
@@ -139,7 +149,7 @@ func (m monthView) draw(v *Screen, nav func(Selection)) {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(pnCellPitchX-pnCellWide)).Children(func() {
 			for i := range pnDaysInWeek {
 				ui.Row().Style(s.Width(pnCellWide), s.Height(18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					pnText(pnWeekday(m.first.AddDate(0, 0, i)), 11, pnMute)
+					pnText(pnWeekday(index.MidnightAfter(m.first, i)), 11, pnMute)
 				})
 			}
 		})
@@ -147,7 +157,7 @@ func (m monthView) draw(v *Screen, nav func(Selection)) {
 			for week := range pnMonthWeeks {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(pnCellPitchX-pnCellWide)).Children(func() {
 					for i := range pnDaysInWeek {
-						m.drawDay(m.first.AddDate(0, 0, week*pnDaysInWeek+i), func(day time.Time) {
+						m.drawDay(index.MidnightAfter(m.first, week*pnDaysInWeek+i), func(day time.Time) {
 							r := v.at().setDay(m.at, m.end, day, m.now)
 							pnTime.month.Set(0)
 							pnTime.toClock(r.at(m.now).clock(m.end))
@@ -205,7 +215,8 @@ func (m monthView) drawDay(day time.Time, pick func(time.Time)) {
 	if used > 0 {
 		about = day.Format(dayLayout()) + Say(" ", ": ") + pnTotal(used)
 	}
-	pnTap(ui.Row().Label(about), func() { pick(day) }).Style(look, s.Hover(s.BorderWidth(1), s.BorderColor(pnMarkInk))).Children(label(ink, weight))
+	outline := func(width float32, ink s.Color) s.Attr { return s.Of(s.BorderWidth(width), s.BorderColor(ink)) } // over the colour of its use
+	pnTap(ui.Row().Label(about), func() { pick(day) }).Style(look, s.Hover(outline(1, pnMarkInk)), s.Pressed(outline(2, pnBright))).Children(label(ink, weight))
 }
 
 // pnHeatDarkInk is the first level that is too light for light figures.
@@ -332,6 +343,6 @@ func (c clockRow) draw(tap func()) {
 	case !c.open:
 		ui.Row().Style(look).Children(func() { pnDigitsText(c.name, 12, pnOld.Alpha(.6), s.Regular) })
 	default:
-		pnTap(ui.Row().Label(c.name), tap).Style(look, pnHover(pnPanelPick)).Children(func() { pnDigitsText(c.name, 12, pnSub, s.Regular) })
+		pnTap(ui.Row().Label(c.name), tap).Style(look, pnTouch(pnPanelPick)).Children(func() { pnDigitsText(c.name, 12, pnSub, s.Regular) })
 	}
 }

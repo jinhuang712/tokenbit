@@ -32,3 +32,12 @@ func TestPrepareSegmentsExtendsCodexZeroOpeningGauge(t *testing.T) {
 		t.Fatalf("expected inferred_start at %v, got %+v", from, segments[0])
 	}
 }
+
+func TestUnverifiedClaudeReadingsAreNotCalibrated(t *testing.T) {
+	for _, origin := range []string{"claude_statusline", "claude_usage_cache", "claude_sdk", "claude_history"} {
+		s := meter.Segment{Samples: 2, First: meter.Sample{Origin: origin}}
+		if got := (&Report{}).calibrationBlockReason(s, Summary{}, instant, instant.Add(time.Hour), 50); got != "unverified_scope" {
+			t.Errorf("%s: %q", origin, got)
+		}
+	}
+}

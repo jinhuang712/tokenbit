@@ -76,14 +76,14 @@ func TestANewCatalogWritesOnlyWhatItChanges(t *testing.T) {
 	if row, price := place("same"); row != stays || price != old {
 		t.Error("the same estimate was written again", row, price)
 	}
-	if row, price := place("dearer"); row == moves || price != meter.Catalog {
+	if row, price := place("dearer"); row == moves || price != meter.PriceCatalog {
 		t.Error("the new estimate was not written", row, price)
 	}
-	if r := read(t, db, Filter{Group: "price"}); len(r.Groups) != 1 || r.Groups[0].Key != meter.Catalog {
+	if r := read(t, db, Filter{Group: "price"}); len(r.Groups) != 1 || r.Groups[0].Key != meter.PriceCatalog {
 		t.Error("one catalog has one label", r.Groups)
 	}
 	for _, e := range read(t, db, Filter{Session: "s"}).Events {
-		if e.Price != meter.Catalog {
+		if e.Price != meter.PriceCatalog {
 			t.Error("a request names the catalog of now", e.Price)
 		}
 	}

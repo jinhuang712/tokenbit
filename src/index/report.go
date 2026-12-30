@@ -29,6 +29,21 @@ type Filter struct {
 	// Inferred adds to Subscription the requests without billing evidence that
 	// their client and connection point to. Account needs evidence and turns it off.
 	Inferred bool `json:"include_inferred,omitempty"`
+	// Subscriptions picks several at once, sorted and with commas between them,
+	// so that filters stay comparable. Only the desktop asks for them, and leaves
+	// Subscription empty then.
+	Subscriptions string `json:"-"`
+
+	catalog  *meter.Catalog // tells what points to a subscription; nil for the built-in one
+	accounts string         // see PickAccount, sorted lines of a subscription and an account
+	unnamed  *accountTimes  // of the picked accounts, found by each query
+}
+
+func (f Filter) described() meter.Catalog {
+	if f.catalog == nil {
+		return builtinCatalog
+	}
+	return *f.catalog
 }
 
 // Coverage summarizes file-level gaps, pending scans, and unpaired snapshots.
@@ -129,10 +144,13 @@ type Report struct {
 	Models      []ModelRow             `json:"models,omitempty"`
 	Economics   *Economics             `json:"economics,omitempty"`
 	Expected    *ExpectedValue         `json:"expected_value,omitempty"`
+	IdleCycles  map[string]*QuotaCycle `json:"-"`                     // latest completed cycles of windows with no active interval
+	Cycle       *QuotaCycle            `json:"quota_cycle,omitempty"` // set when one was asked for, also without an answer
 	Ledger      []LedgerEntry          `json:"subscriptions,omitempty"`
 	Rejections  []meter.LimitRejection `json:"quota_rejections,omitempty"`
 	QuotaError  bool                   `json:"invalid_quota_bindings,omitempty"`
 	Quota       []quota.State          `json:"quota_refresh,omitempty"`
+	quotaAll    []quota.State          `json:"-"` // also those that the filter leaves out
 	Aliases     map[string]string      `json:"account_aliases,omitempty"`
 	Accounts    []string               `json:"-"`
 	Context     *codex.ContextSample   `json:"session_last_context,omitempty"`
@@ -145,30 +163,39 @@ type Report struct {
 	Filter   Filter    `json:"filter"`
 	Found    []Found   `json:"found_subscriptions,omitzero"` // none is an answer too
 	Status
-	Coverage    Coverage          `json:"coverage"`
-	Totals      Summary           `json:"totals"`
-	CacheHit    *float64          `json:"cache_read_fraction"`
-	Sessions    []Group           `json:"sessions,omitempty"`
-	Groups      []Group           `json:"groups,omitempty"`
-	Events      []Detail          `json:"events,omitempty"`
-	Routes      []Route           `json:"routes,omitempty"`
-	Bindings    []meter.Binding   `json:"bindings,omitempty"`
-	Windows     []meter.Window    `json:"windows,omitempty"`
-	Weekly      *Weekly           `json:"weekly,omitempty"`
-	Paid        *float64          `json:"subscription_paid_usd"`
-	Extra       *float64          `json:"extra_paid_usd"`
-	Payments    []meter.Payment   `json:"payments,omitempty"`
-	Limits      *codex.Limits     `json:"session_last_reported_limits,omitempty"`
-	LastGap     string            `json:"last_gap,omitempty"`
-	LastGapLine int64             `json:"last_gap_line,omitempty"`
-	Omitted     map[string]int    `json:"omitted,omitempty"`
-	Hints       []string          `json:"hints,omitempty"`
-	Days        []Group           `json:"-"`
-	ModelDays   []Group           `json:"-"`
-	ChartFrom   time.Time         `json:"-"` // the first and the last day of the chart
-	ChartTo     time.Time         `json:"-"`
-	SpeedDays   []SpeedDay        `json:"-"`
-	Settings    meter.Preferences `json:"-"` // as of the last scan
+	Coverage Coverage        `json:"coverage"`
+	Totals   Summary         `json:"totals"`
+	CacheHit *float64        `json:"cache_read_fraction"`
+	Sessions []Group         `json:"sessions,omitempty"`
+	Groups   []Group         `json:"groups,omitempty"`
+	Events   []Detail        `json:"events,omitempty"`
+	Routes   []Route         `json:"routes,omitempty"`
+	Bindings []meter.Binding `json:"bindings,omitempty"`
+	Windows  []meter.Window  `json:"windows,omitempty"`
+	// What the adapters tell of quotas that are no windows, and what they offer.
+	Observations []ObservationView `json:"observations,omitempty"`
+	QuotaOffers  []QuotaOfferView  `json:"quota_offers,omitempty"`
+	Weekly       *Weekly           `json:"weekly,omitempty"`
+	Paid         *float64          `json:"subscription_paid_usd"`
+	Extra        *float64          `json:"extra_paid_usd"`
+	Payments     []meter.Payment   `json:"payments,omitempty"`
+	Limits       *codex.Limits     `json:"session_last_reported_limits,omitempty"`
+	LastGap      string            `json:"last_gap,omitempty"`
+	LastGapLine  int64             `json:"last_gap_line,omitempty"`
+	Omitted      map[string]int    `json:"omitted,omitempty"`
+	Hints        []string          `json:"hints,omitempty"`
+	Days         []Group           `json:"-"` // of the whole history, by quarter hour and client
+	Hourly       bool              `json:"-"` // the charts of the range show its hours, not its days
+	Usage        []Group           `json:"-"` // of the range of the charts, by quarter hour and client
+	ModelDays    []Group           `json:"-"` // of the range of the charts, by quarter hour and model
+	SpeedDays    []SpeedDay        `json:"-"` // of the range of the charts, by their hours or days
+	Settings     meter.Preferences `json:"-"` // as of the last scan
+	Catalog      meter.Catalog     `json:"-"` // of all clients and subscriptions, for the desktop
+
+	hinted  []extHint         `json:"-"` // the subscriptions that adapters saw signs of
+	divided bool              `json:"-"` // the estimate also tells who used the period when
+	exts    extView           `json:"-"` // what the registry says of the adapters
+	looks   []extDiscoveryRow `json:"-"` // what those found that there still are
 }
 
 // ErrSession reports that a requested session identifier was not found in the index.
@@ -182,16 +209,25 @@ var Groups = []string{"profile", "creator", "account_basis", "session", "client"
 
 // Request specifies the command, filters, and reference clock for Store.Query.
 type Request struct {
-	Cycle           int
+	BillingCycle    int // how many billing cycles back, 0 the current one
 	GoPlan, GoModel string
-	BillingPeriod   bool
+	BillingPeriod   bool // take the range from the billing day
+	// CycleGroup is the Group of a quota window. One of its cycles then sets the
+	// range, the subscription and the account of an overview, of models or of
+	// usage, whatever else is asked for.
+	CycleGroup string
+	CycleBack  int // 0 the current cycle, 1 the last completed one that was observed
 	Filter
 	Command string
 	Limit   int    // rows of each list; 0 keeps them all
 	Sort    string // one of Sorts
 	Speeds  bool   // the desktop's model page asks for timings only on its speed view
 	Desktop bool
-	Now     time.Time
+	// TodayChart is for the desktop alone: the reader picked today, or another
+	// range with a name that goes on to now. On its first day the charts go back
+	// into yesterday, and the figures do not.
+	TodayChart bool
+	Now        time.Time
 }
 
 func (f Filter) clause() (string, []any) {
@@ -213,15 +249,10 @@ func (f Filter) clause() (string, []any) {
 			add(field.k+"=", field.v)
 		}
 	}
-	switch {
-	case f.Subscription == "":
-	case f.Inferred && f.Account == "":
-		expr, more := inferredClause(f.Subscription)
+	if expr, more := f.subscriptionClause(); expr != "" {
 		b.WriteString(" AND ")
 		b.WriteString(expr)
 		args = append(args, more...)
-	default:
-		add("subscription=", f.Subscription)
 	}
 	if f.Creator != "" {
 		add("coalesce(nullif(creator,''),'unknown')=", f.Creator)

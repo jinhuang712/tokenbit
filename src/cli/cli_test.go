@@ -40,6 +40,13 @@ func runCLIForTest(t *testing.T, dataDir string, args ...string) cliRunResult {
 func buildIndexedTestDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	indexSample(t, dir)
+	return dir
+}
+
+// indexSample reads the sample log with the settings that dir holds.
+func indexSample(t *testing.T, dir string) {
+	t.Helper()
 	src := t.TempDir()
 	sessions := filepath.Join(src, "sessions")
 	if err := os.MkdirAll(sessions, 0o700); err != nil {
@@ -70,7 +77,6 @@ func buildIndexedTestDir(t *testing.T) string {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return dir
 }
 
 func verifyCLIHelpAndErrors(t *testing.T, emptyDir string) {
@@ -82,6 +88,12 @@ func verifyCLIHelpAndErrors(t *testing.T, emptyDir string) {
 	res = runCLIForTest(t, emptyDir, "--json", "help", "economics")
 	if res.code != exitOK || res.stderr != "" || !strings.Contains(res.stdout, `"command":"economics"`) {
 		t.Fatalf("--json help economics: %+v", res)
+	}
+	res = runCLIForTest(t, emptyDir, "help")
+	for _, source := range []string{"claude_cache_stale: open /usage", "claude-super-statusline", "tokenbit claude-statusline", "merges it with the Claude Code readings of the same organization"} {
+		if res.code != exitOK || !strings.Contains(res.stdout, source) {
+			t.Fatalf("help does not name %q: %+v", source, res)
+		}
 	}
 	res = runCLIForTest(t, emptyDir, "usage", "--json=false")
 	if res.code != exitInvalidArg || !strings.Contains(res.stdout, `"invalid_arguments"`) || !strings.Contains(res.stderr, "--json=false") {
@@ -109,6 +121,23 @@ func verifyCLIIndexedQueries(t *testing.T, indexedDir string) {
 	missing := runCLIForTest(t, indexedDir, "usage", "--session", "does-not-exist")
 	if missing.code != exitError || !strings.Contains(missing.stdout, `"session_not_found"`) || strings.Contains(missing.stderr, "does-not-exist") {
 		t.Fatalf("missing session: %+v", missing)
+	}
+}
+
+func TestEconomicsOfAnEarlierBillingCycle(t *testing.T) {
+	dir := t.TempDir()
+	runSettings(t, dir, []settingStep{{"billing set --subscription chatgpt --day 12", `"chatgpt":12`}})
+	indexSample(t, dir)
+	for back, want := range map[string]any{"0": nil, "2": 2.0} { // left out for the current one
+		res := runCLIForTest(t, dir, "economics", "--subscription", "chatgpt", "--billing-cycle", back)
+		var doc struct{ Economics map[string]any }
+		if err := json.Unmarshal([]byte(res.stdout), &doc); err != nil || res.code != exitOK {
+			t.Fatalf("%v: %+v", err, res)
+		}
+		e := doc.Economics
+		if e["period_basis"] != "billing_cycle" || e["billing_day"] != 12.0 || e["previous_billing_cycles"] != want {
+			t.Errorf("%s billing cycles back: %v", back, e)
+		}
 	}
 }
 

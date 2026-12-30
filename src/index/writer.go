@@ -1,17 +1,21 @@
 package index
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jinhuang712/tokenbit/src/adapter"
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
+// insertFactSQL keeps the better of two measurements. An answer of Claude Code
+// and a response of Codex were joined with the older one before.
 const insertFactSQL = `INSERT INTO facts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(file,id) DO UPDATE SET
  session=excluded.session,stamp=excluded.stamp,revised=excluded.revised,client=excluded.client,
@@ -24,7 +28,7 @@ ON CONFLICT(file,id) DO UPDATE SET
  request_account=excluded.request_account,account_basis=excluded.account_basis
 WHERE excluded.measured>facts.measured OR (excluded.measured=facts.measured AND (
  excluded.comparable>facts.comparable OR (excluded.comparable=facts.comparable AND (
- excluded.revised>=facts.revised OR (excluded.client='codex' AND excluded.id LIKE 'r:%')))))`
+ excluded.revised>=facts.revised OR excluded.client='claude' OR (excluded.client='codex' AND excluded.id LIKE 'r:%')))))`
 
 type writer struct {
 	ctx           context.Context
@@ -37,6 +41,7 @@ type writer struct {
 	insertMsgTime *sql.Stmt
 	insertOutput  *sql.Stmt
 	prefs         meter.Preferences
+	rerouted      bool // a part of an answer named another route than those before
 }
 
 var clearFileQueries = [...]string{
@@ -84,20 +89,133 @@ func mergeResponse(a, b meter.Event) meter.Event {
 	return a
 }
 
+// What a source got wrong is told apart from a failure of the index itself.
+// The first concerns only that source, and the others can go on.
+var (
+	ErrInvalidEvent = errors.New("invalid_event")
+	ErrInvalidBatch = errors.New("invalid_batch")
+)
+
+// What one request can come to at most, each far above anything real. SQLite adds
+// the figures of all requests up in 64 bits and fails where they do not fit, so
+// that one absurd figure would fail every query from then on.
+const (
+	maxEventTokens = 1_000_000_000_000
+	maxEventMillis = hoursPerDay * 3600 * 1000
+	maxReportedUSD = 1e6
+)
+
 func validateFact(e meter.Event) error {
 	if e.ID == "" || e.Session == "" || e.At.IsZero() || !meter.Known(e.Client) {
-		return fmt.Errorf("invalid %s identity", e.Client)
+		return fmt.Errorf("%w: %s identity", ErrInvalidEvent, e.Client)
 	}
-	if !e.NoUsage && !validFactTokens(e) {
-		return fmt.Errorf("invalid %s totals", e.Client)
+	if !validFactTokens(e) {
+		return fmt.Errorf("%w: %s totals", ErrInvalidEvent, e.Client)
+	}
+	if !meter.Storable(e.At, e.Revised, e.OutputFrom, e.OutputUntil) {
+		return fmt.Errorf("%w: %s time", ErrInvalidEvent, e.Client)
+	}
+	if !validMillis(e.OutputMS) || !validMillis(e.ElapsedMS) || e.ToFirstMS != nil && !validMillis(*e.ToFirstMS) {
+		return fmt.Errorf("%w: %s duration", ErrInvalidEvent, e.Client)
+	}
+	if e.ReportedUSD != nil && !(*e.ReportedUSD >= 0 && *e.ReportedUSD <= maxReportedUSD) { // nor is NaN
+		return fmt.Errorf("%w: %s cost", ErrInvalidEvent, e.Client)
 	}
 	return nil
 }
 
+func validMillis(ms int64) bool { return ms >= 0 && ms <= maxEventMillis }
+
+// forgetPauses clears the durations that no reply has. A computer that slept
+// through one says nothing about the speed of the model, and is no reason to
+// refuse the log with everything else that is in it.
+func (ch *change) forgetPauses() {
+	for i := range ch.events {
+		e := &ch.events[i]
+		if e.ElapsedMS > maxEventMillis {
+			e.ElapsedMS, e.ToFirstMS = 0, nil
+		}
+		if e.OutputMS > maxEventMillis {
+			e.OutputMS = 0
+		}
+	}
+	for i := range ch.messages {
+		if m := &ch.messages[i]; m.DurationMS > maxEventMillis || m.Tokens > maxEventTokens {
+			m.DurationMS, m.Tokens = 0, 0
+		}
+	}
+}
+
+// sanitizeBuiltIn keeps one corrupt figure in a single-file tool database from
+// holding back every valid request beside it, recording each omission as a gap.
+func (ch *change) sanitizeBuiltIn(client string, st *stream) {
+	wholeDB := client == "opencode" || client == "antigravity" || client == "antigravity-cli"
+	keep := ch.events[:0]
+	for _, e := range ch.events {
+		if !validReportedCost(e.ReportedUSD) {
+			e.ReportedUSD = nil
+			recordGap(st, "reported_cost_out_of_range")
+		}
+		if wholeDB && tokensExceedCap(e) {
+			recordGap(st, "tokens_out_of_range")
+			continue
+		}
+		keep = append(keep, e)
+	}
+	ch.events = keep
+}
+
+func validReportedCost(usd *float64) bool {
+	return usd == nil || (*usd >= 0 && *usd <= maxReportedUSD)
+}
+
+func tokensExceedCap(e meter.Event) bool {
+	return !e.NoUsage && (e.Total > maxEventTokens || e.WriteHour > maxEventTokens)
+}
+
+func recordGap(st *stream, reason string) {
+	if st.Cursor.Reasons == nil {
+		st.Cursor.Reasons = map[string]int{}
+	}
+	st.Cursor.Reasons[reason]++
+	st.Cursor.Skipped++
+}
+
+// validate finds everything in a change that the index could not write down.
+// What passes can then only fail with the index.
+func (ch change) validate() error {
+	for _, e := range ch.events {
+		if err := validateFact(e); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidBatch, err)
+		}
+	}
+	if !ch.state.storable() {
+		return fmt.Errorf("%w: %s state", ErrInvalidBatch, ch.state.Client)
+	}
+	return nil
+}
+
+func (st stream) storable() bool {
+	c := st.Cursor
+	times := []time.Time{c.LastActivity}
+	if c.Context != nil {
+		times = append(times, c.Context.At)
+	}
+	if c.Limits != nil {
+		times = append(times, c.Limits.AsOf)
+	}
+	for _, hit := range st.Rejections {
+		times = append(times, hit.AsOf, hit.Reset)
+	}
+	return meter.Storable(times...)
+}
+
+// validFactTokens needs to look at the total alone for the most that a request
+// can use, since everything else is a part of it.
 func validFactTokens(e meter.Event) bool {
-	return e.Input >= 0 && e.Output >= 0 && e.Total >= e.Input && e.Total-e.Input == e.Output &&
+	return e.Total <= maxEventTokens && e.Input >= 0 && e.Output >= 0 && e.Total >= e.Input && e.Total-e.Input == e.Output &&
 		e.Cached >= 0 && e.Written >= 0 && e.Cached <= e.Input && e.Written <= e.Input-e.Cached &&
-		e.Reasoning >= 0 && e.Reasoning <= e.Output
+		e.WriteHour >= 0 && e.WriteHour <= maxEventTokens && e.Reasoning >= 0 && e.Reasoning <= e.Output
 }
 
 func (w *writer) mergeExistingFact(file string, e meter.Event) (meter.Event, error) {
@@ -121,6 +239,7 @@ func (w *writer) mergeExistingFact(file string, e meter.Event) (meter.Event, err
 		return e, err
 	}
 	if e.Client == "claude" {
+		w.rerouted = w.rerouted || before.Connection != e.Connection
 		adapter.MergeClaude(&before, e)
 		return before, nil
 	}
@@ -128,12 +247,7 @@ func (w *writer) mergeExistingFact(file string, e meter.Event) (meter.Event, err
 }
 
 func (w *writer) writeFact(ch change, e meter.Event) error {
-	if e.Connection == "" {
-		e.Connection = "default"
-	}
-	if err := validateFact(e); err != nil {
-		return err
-	}
+	e.Connection = cmp.Or(e.Connection, defaultConnection)
 	// Native message IDs survive Claude streaming splits. Preserve the first
 	// timestamp and every UUID across incremental commits.
 	if !ch.replace && e.Client == "claude" || e.Client == "codex" && e.Basis == "response" {
@@ -189,7 +303,7 @@ func (w *writer) storeLinks(file, factID string, mirrorIDs []string) error {
 }
 
 func (w *writer) sample(file string, v meter.Sample) error {
-	if !v.Valid() {
+	if !v.Valid() || !meter.Storable(v.AsOf, v.Reset) {
 		return nil
 	}
 	data, err := json.Marshal(v)
@@ -230,6 +344,9 @@ func encodeDiagnostics(st stream) ([]byte, error) {
 }
 
 func (w *writer) apply(ch change) error {
+	if err := ch.validate(); err != nil {
+		return err
+	}
 	if ch.replace {
 		if err := w.clearFile(ch.key); err != nil {
 			return err
@@ -271,6 +388,14 @@ func (w *writer) writeSamples(key string, windows []meter.Sample) error {
 	return nil
 }
 
+// sync takes in changed settings and prices, and reports whether there were any.
+func (w *writer) sync(req commitParams) (bool, error) {
+	if req.reload {
+		return true, w.syncSettings()
+	}
+	return w.syncIfCatalogChanged()
+}
+
 func (w *writer) syncSettings() error {
 	version, err := w.catalogVersion()
 	if err != nil {
@@ -281,7 +406,7 @@ func (w *writer) syncSettings() error {
 
 func (w *writer) syncIfCatalogChanged() (bool, error) {
 	version, err := w.catalogVersion()
-	if err != nil || version == meter.Catalog {
+	if err != nil || version == meter.PriceCatalog {
 		return false, err
 	}
 	return true, w.applyLocalWindowsAndReprice(version)
@@ -294,7 +419,7 @@ func (w *writer) catalogVersion() (string, error) {
 }
 
 func (w *writer) applyLocalWindowsAndReprice(version string) error {
-	if _, err := w.tx.ExecContext(w.ctx, "INSERT OR REPLACE INTO metadata VALUES('catalog',?)", meter.Catalog); err != nil {
+	if _, err := w.tx.ExecContext(w.ctx, "INSERT OR REPLACE INTO metadata VALUES('catalog',?)", meter.PriceCatalog); err != nil {
 		return err
 	}
 	if _, err := w.tx.ExecContext(w.ctx, "DELETE FROM windows WHERE file='local'"); err != nil {
@@ -315,7 +440,7 @@ func (w *writer) repriceIfNeeded(catalogVersion string) error {
 	if err := json.Unmarshal(oldData, &old); err != nil {
 		return err
 	}
-	if catalogVersion != meter.Catalog || !slices.Equal(old.Bindings, w.prefs.Bindings) || !slices.Equal(old.Prices, w.prefs.Prices) {
+	if catalogVersion != meter.PriceCatalog || !slices.Equal(old.Bindings, w.prefs.Bindings) || !slices.Equal(old.Prices, w.prefs.Prices) {
 		return w.reprice()
 	}
 	return nil

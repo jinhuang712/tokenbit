@@ -2,7 +2,6 @@ package meter
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -11,9 +10,12 @@ import (
 // Price is a local rate for one model over an explicit interval. It takes
 // precedence over the built-in catalog.
 type Price struct {
-	Model string    `json:"model"`
-	From  time.Time `json:"from"`
-	Until time.Time `json:"until"`
+	Model string `json:"model"`
+	// Provider limits the price to requests that this provider answered. Such a
+	// price goes before one that names none.
+	Provider string    `json:"provider,omitempty"`
+	From     time.Time `json:"from"`
+	Until    time.Time `json:"until"`
 	// Above limits the price to requests whose whole input, cache included, is
 	// longer than this. The highest limit that a request passes sets its rate.
 	Above int64 `json:"above_input,omitempty"`
@@ -25,20 +27,27 @@ type Price struct {
 	Hour   int64 `json:"hour"`
 }
 
-const maxPrice = 1e7 // ten thousand dollars per million tokens
+const (
+	maxPrice = 1e7 // ten thousand dollars per million tokens
+
+	// maxEstimate is what a million tokens cost at that price, in nano-USD: ten
+	// thousand dollars for one request. The index adds estimates up in 64 bits,
+	// and what is far above every real one would not fit.
+	maxEstimate = 1e13
+)
 
 func (v Price) valid() bool {
-	return Label(v.Model) != "" && !v.From.IsZero() && v.Until.After(v.From) && v.Input > 0 && v.Output > 0 &&
+	return Label(v.Model) != "" && Label(v.Provider) == v.Provider && !v.From.IsZero() && v.Until.After(v.From) && Storable(v.From, v.Until) && v.Input > 0 && v.Output > 0 &&
 		min(v.Above, v.Read, v.Write, v.Hour) >= 0 && max(v.Input, v.Output, v.Read, v.Write, v.Hour) <= maxPrice
 }
 
 func (v Price) covers(e Event) bool {
-	return v.Model == e.Model && !e.At.Before(v.From) && e.At.Before(v.Until) && (v.Above == 0 || e.Input > v.Above)
+	return v.Model == e.Model && (v.Provider == "" || v.Provider == e.Provider) && !e.At.Before(v.From) && e.At.Before(v.Until) && (v.Above == 0 || e.Input > v.Above)
 }
 
 // Frozen standard API equivalence, not an invoice. A dated local rate takes
 // precedence. Unrecognized names are never matched by substring.
-const Catalog = CatalogPrefix + "2026-12-23"
+const PriceCatalog = CatalogPrefix + "2026-12-23"
 
 // CatalogPrefix begins the label of every rate of the catalog. Its date
 // follows, and what kind of rate it is.
@@ -123,27 +132,31 @@ func (p Preferences) Estimate(e Event) (*int64, string) {
 		return nil, "unpriced_model"
 	}
 	if long, ok := longRates(e.Model, e.Input); ok {
-		return long.charge(e, Catalog+"-long")
+		return long.charge(e, PriceCatalog+"-long")
 	}
-	return r.charge(e, Catalog)
+	return r.charge(e, PriceCatalog)
 }
 
 // Relabel gives the label of a rate the date of the catalog of now. The index
 // keeps the label of an earlier catalog that came to the same estimate.
 func Relabel(ref string) string {
-	if !strings.HasPrefix(ref, CatalogPrefix) || len(ref) < len(Catalog) {
+	if !strings.HasPrefix(ref, CatalogPrefix) || len(ref) < len(PriceCatalog) {
 		return ref
 	}
-	return Catalog + ref[len(Catalog):]
+	return PriceCatalog + ref[len(PriceCatalog):]
 }
 
-// localPrice is the local price for the longest input that the request
+// localPrice is the local price of the request's own provider, else one for all
+// of them, and among these the one for the longest input that the request
 // passes. Two prices for the same range contradict each other.
 func (p Preferences) localPrice(e Event) (best Price, found, conflict bool) {
 	for _, v := range p.Prices {
-		switch {
-		case !v.covers(e) || found && v.Above < best.Above:
-		case found && v.Above == best.Above:
+		if !v.covers(e) {
+			continue
+		}
+		switch order := v.closer(best); {
+		case found && order < 0:
+		case found && order == 0:
 			conflict = true
 		default:
 			best, found, conflict = v, true, false
@@ -152,14 +165,28 @@ func (p Preferences) localPrice(e Event) (best Price, found, conflict bool) {
 	return best, found, conflict
 }
 
+// closer compares how closely two prices describe a request that both cover.
+func (v Price) closer(o Price) int {
+	switch {
+	case v.Provider != "" && o.Provider == "":
+		return 1
+	case v.Provider == "" && o.Provider != "":
+		return -1
+	}
+	return cmp.Compare(v.Above, o.Above)
+}
+
 func (r rates) charge(e Event, ref string) (*int64, string) {
 	var n int64
 	for _, x := range [5][2]int64{{e.Input - e.Cached - e.Written, r.input}, {e.Output, r.output}, {e.Cached, r.read}, {e.Written - e.WriteHour, r.write}, {e.WriteHour, r.hour}} {
 		if x[0] == 0 {
 			continue
 		}
-		if x[0] < 0 || x[1] <= 0 || x[0] > (math.MaxInt64-n)/x[1] {
+		if x[0] < 0 || x[1] <= 0 {
 			return nil, "incomplete_rate"
+		}
+		if x[0] > (maxEstimate-n)/x[1] {
+			return nil, "estimate_out_of_range"
 		}
 		n += x[0] * x[1]
 	}
@@ -177,11 +204,12 @@ func SetPrice(dir string, v Price) (before, after []Price, err error) {
 }
 
 // RemovePrice drops a model's local prices, or only those that start at from,
-// so that the built-in rate counts again.
-func RemovePrice(dir, model string, from *time.Time) (before, after []Price, err error) {
+// so that the built-in rate counts again. It takes away the prices for this
+// provider alone, or without one those that name no provider.
+func RemovePrice(dir, model, provider string, from *time.Time) (before, after []Price, err error) {
 	return editPrices(dir, model, func(p *Preferences) {
 		p.Prices = slices.DeleteFunc(p.Prices, func(v Price) bool {
-			return v.Model == model && (from == nil || v.From.Equal(*from))
+			return v.Model == model && v.Provider == provider && (from == nil || v.From.Equal(*from))
 		})
 	})
 }
@@ -205,7 +233,7 @@ func (p Preferences) PricesOf(model string) []Price {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Price) int {
-		return cmp.Or(cmp.Compare(a.Model, b.Model), a.From.Compare(b.From), cmp.Compare(a.Above, b.Above))
+		return cmp.Or(cmp.Compare(a.Model, b.Model), cmp.Compare(a.Provider, b.Provider), a.From.Compare(b.From), cmp.Compare(a.Above, b.Above))
 	})
 	return out
 }
@@ -235,7 +263,9 @@ func (p *Preferences) applyPrice(v Price) {
 	p.Prices = keep
 }
 
-func (v Price) sameRange(o Price) bool { return v.Model == o.Model && v.Above == o.Above }
+func (v Price) sameRange(o Price) bool {
+	return v.Model == o.Model && v.Provider == o.Provider && v.Above == o.Above
+}
 
 func (p *Preferences) nextPriceChange(v Price) time.Time {
 	until := priceEnd

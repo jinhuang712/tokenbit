@@ -82,9 +82,24 @@ func TestCostAndRules(t *testing.T) {
 	}
 }
 func TestInvalidPreferences(t *testing.T) {
-	for _, text := range []string{"null", "{} {}", "{\"bindings\":[{}]}", "{\"disabeld\":true}", "{\"disabled\":[\"fake\"]}", "{\"payments\":[{\"kind\":\"extra\",\"usd_cents\":-1}]}"} {
+	for _, text := range []string{
+		"null",
+		"{} {}",
+		"{\"bindings\":[{}]}",
+		"{\"unknown_field\":true}",
+		"{\"disabled\":[\"fake\"]}",
+		"{\"payments\":[{\"kind\":\"extra\",\"usd_cents\":-1}]}",
+		`{"bindings":[{"client":"claude","connection":"anthropic","subscription":"claude","kind":"included","from":"2026-01-01T00:00:00+24:00"}]}`,
+		`{"payments":[{"subscription":"claude","kind":"subscription","at":"2026-01-01T00:00:00+24:00","usd_cents":100}]}`,
+		`{"windows":[{"client":"claude","subscription":"claude","account":"a","pool":"claude","as_of":"2026-01-01T00:00:00+24:00","window_minutes":300,"used_percent":10}]}`,
+	} {
 		if _, err := DecodePreferences([]byte(text)); err == nil {
 			t.Errorf("accepted %s", text)
+		}
+	}
+	for _, bad := range []string{"\u3164", "\u2800", "a\u034fb", "a\ufe0fb"} {
+		if ValidName(bad) {
+			t.Errorf("ValidName accepted hidden %q", bad)
 		}
 	}
 }

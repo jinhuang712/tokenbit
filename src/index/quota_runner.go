@@ -29,23 +29,56 @@ type quotaOptions struct {
 	ready   <-chan struct{}
 	notify  func()
 	fetch   quotaFetch
+	adapter extQuotaFetch // askAdapter without one
 }
 
 type quotaRunner struct {
-	store          *Store
-	roots          []Root
-	actions        <-chan QuotaAction
-	ready          <-chan struct{}
-	notify         func()
-	fetch          quotaFetch
-	slots          quotaSlots
-	done           chan *quotaJob
-	running        int
-	refreshPending map[*quotaSlot]struct{}
-	refreshDone    []chan struct{}
+	store   *Store
+	roots   []Root
+	actions <-chan QuotaAction
+	ready   <-chan struct{}
+	notify  func()
+	fetch   quotaFetch
+	adapter extQuotaFetch
+	slots   quotaSlots
+	done    chan *quotaJob
+	running int
+	refresh refreshWait
 }
 
-// ObserveQuota runs enabled read-only quota providers until ctx is canceled.
+// refreshWait tells whoever asked for a refresh once every check has answered.
+type refreshWait struct {
+	pending map[*quotaSlot]struct{}
+	waiters []chan struct{}
+}
+
+func (w *refreshWait) add(slots []*quotaSlot, complete chan struct{}) {
+	if complete == nil {
+		return
+	}
+	w.waiters = append(w.waiters, complete)
+	if w.pending == nil {
+		w.pending = make(map[*quotaSlot]struct{})
+	}
+	for _, slot := range slots {
+		w.pending[slot] = struct{}{}
+	}
+}
+
+func (w *refreshWait) answered(slot *quotaSlot) { delete(w.pending, slot) }
+
+func (w *refreshWait) settle() {
+	if len(w.pending) != 0 {
+		return
+	}
+	for _, complete := range w.waiters {
+		close(complete)
+	}
+	w.waiters = nil
+}
+
+// ObserveQuota runs enabled read-only quota providers until ctx is canceled. It
+// takes the presses of SwitchQuota, and actions for one source each.
 func (s *Store) ObserveQuota(ctx context.Context, roots []Root, actions <-chan QuotaAction, ready <-chan struct{}, notify func()) error {
 	return s.observeQuota(ctx, quotaOptions{
 		roots:   roots,
@@ -68,6 +101,10 @@ func (s *Store) observeQuota(ctx context.Context, opts quotaOptions) error {
 		ready:   opts.ready,
 		notify:  notify,
 		fetch:   opts.fetch,
+		adapter: opts.adapter,
+	}
+	if r.adapter == nil {
+		r.adapter = s.askAdapter
 	}
 	return r.start(ctx)
 }
@@ -82,19 +119,42 @@ func (r *quotaRunner) start(ctx context.Context) error {
 	}
 	r.slots = make(quotaSlots, len(bindings))
 	r.done = make(chan *quotaJob, quotaMaxConcurrent)
-	r.refreshPending = make(map[*quotaSlot]struct{})
 	for _, b := range bindings {
 		r.slots[b.ID()] = &quotaSlot{quotaBinding: b}
 	}
 	defer r.drainJobs()
+	defer func() { _ = r.takePresses(ctx) }() // the last ones before the app ends
+	if err := r.recheckGrants(ctx); err != nil {
+		return err
+	}
 	return r.loop(ctx)
 }
 
 func (r *quotaRunner) drainJobs() {
 	r.slots.cancelAll()
 	for r.running > 0 {
-		<-r.done
+		job := <-r.done
 		r.running--
+		r.finishDrained(job)
+	}
+}
+
+// finishDrained persists a revocation or login-change suspension that arrived
+// just as the app shut down, skipping jobs already superseded by a later press.
+func (r *quotaRunner) finishDrained(job *quotaJob) {
+	slot := job.slot
+	if slot == nil || slot.job != job || slot.Adapter == "" || !slot.Enabled {
+		return
+	}
+	slot.job = nil
+	work, cancel := context.WithTimeout(context.Background(), pressGrace)
+	defer cancel()
+	if code := r.store.ended(slot.quotaBinding, job.result.Code); code != "" {
+		_ = r.revoke(work, slot, code)
+		return
+	}
+	if res, _ := slot.sameSubject(job.result); res.Code == codeChanged {
+		_ = r.suspend(work, slot)
 	}
 }
 
@@ -103,7 +163,10 @@ func (r *quotaRunner) loop(ctx context.Context) error {
 	timer.Stop()
 	defer timer.Stop()
 	for {
-		r.refreshDone = finishRefreshWaiters(r.refreshPending, r.refreshDone)
+		if err := r.takePresses(ctx); err != nil {
+			return err
+		}
+		r.refresh.settle()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -115,16 +178,6 @@ func (r *quotaRunner) loop(ctx context.Context) error {
 			return err
 		}
 	}
-}
-
-func finishRefreshWaiters(pending map[*quotaSlot]struct{}, waiters []chan struct{}) []chan struct{} {
-	if len(pending) != 0 {
-		return waiters
-	}
-	for _, complete := range waiters {
-		close(complete)
-	}
-	return nil
 }
 
 func resetAlarm(timer *time.Timer, wake time.Time) <-chan time.Time {
@@ -145,6 +198,10 @@ func (r *quotaRunner) waitNext(ctx context.Context, alarm <-chan time.Time) erro
 		return nil
 	case <-alarm:
 		return nil
+	case <-r.store.presses.news:
+		return nil
+	case <-r.store.adapterNews:
+		return r.recheckGrants(ctx)
 	case action, ok := <-r.actions:
 		if !ok {
 			r.actions = nil
@@ -171,7 +228,7 @@ func (r *quotaRunner) dispatchDue(ctx context.Context, now time.Time) (time.Time
 }
 
 func (r *quotaRunner) considerSlot(ctx context.Context, slot *quotaSlot, now time.Time) (time.Time, error) {
-	if !slot.Enabled || slot.job != nil || (slot.Client == "codex" && r.ready != nil && !slot.manual) {
+	if !slot.Enabled || slot.job != nil || (slot.Asks("codex") && r.ready != nil && !slot.manual) {
 		return time.Time{}, nil
 	}
 	if !slot.Due(now, slot.manual) {
@@ -180,7 +237,7 @@ func (r *quotaRunner) considerSlot(ctx context.Context, slot *quotaSlot, now tim
 	if r.running == cap(r.done) {
 		return time.Time{}, nil
 	}
-	if slot.Client == "codex" && !slot.manual {
+	if slot.Asks("codex") && !slot.manual {
 		until, deferred, err := r.deferLocalCodex(ctx, slot, now)
 		if err != nil || deferred {
 			return until, err
@@ -208,9 +265,14 @@ func (r *quotaRunner) deferLocalCodex(ctx context.Context, slot *quotaSlot, now 
 }
 
 type quotaWorker struct {
-	store *Store
-	roots []Root
-	fetch quotaFetch
+	store   *Store
+	roots   []Root
+	fetch   quotaFetch
+	adapter extQuotaFetch
+}
+
+func (r *quotaRunner) worker() quotaWorker {
+	return quotaWorker{store: r.store, roots: r.roots, fetch: r.fetch, adapter: r.adapter}
 }
 
 func (w quotaWorker) read(work context.Context, src quota.Source, path, pin string) quota.Result {
@@ -224,7 +286,11 @@ func (w quotaWorker) read(work context.Context, src quota.Source, path, pin stri
 	return res
 }
 
-func (w quotaWorker) runInitialPhase(work context.Context, src quota.Source, pin string) (quota.Result, string) {
+func (w quotaWorker) runInitialPhase(work context.Context, b quotaBinding) (quota.Result, string) {
+	src := b.Source
+	if src.Adapter != "" {
+		return w.adapter(work, src, b.Grant), ""
+	}
 	path := w.store.quotaPath(src, w.roots)
 	switch {
 	case path == "":
@@ -238,7 +304,7 @@ func (w quotaWorker) runInitialPhase(work context.Context, src quota.Source, pin
 		}
 		return quota.Result{Subject: subject, Code: code}, ""
 	default:
-		return w.read(work, src, path, pin), ""
+		return w.read(work, src, path, b.Pin), ""
 	}
 }
 
@@ -248,69 +314,37 @@ func (r *quotaRunner) startSlotJob(ctx context.Context, slot *quotaSlot) {
 	job := &quotaJob{slot: slot, work: work, cancel: cancel}
 	slot.job = job
 	r.running++
-	worker := quotaWorker{store: r.store, roots: r.roots, fetch: r.fetch}
-	src, pin := slot.Source, slot.Pin
+	worker, bound := r.worker(), slot.quotaBinding
 	go func() {
-		job.result, job.goPath = worker.runInitialPhase(work, src, pin)
+		job.result, job.goPath = worker.runInitialPhase(work, bound)
 		r.done <- job
 	}()
 }
 
 func (r *quotaRunner) handleAction(ctx context.Context, action QuotaAction) error {
 	if action.Refresh {
-		r.handleRefresh(action.Done)
+		// Both may be waiting, and the owner pressed the switch first.
+		if err := r.takePresses(ctx); err != nil {
+			return err
+		}
+		r.refresh.add(r.slots.markRefresh(time.Now().UTC()), action.Done)
 		return nil
+	}
+	if action.ReplaceID != "" {
+		return r.takePress(ctx, []QuotaAction{action})
 	}
 	if !action.Source.Valid() {
 		return nil
 	}
 	if action.Enable {
-		return r.enableBinding(ctx, action.Source)
+		return r.keep(ctx, r.turnOn(action, r.store.consents())...)
 	}
-	return r.disableBinding(ctx, action.Source)
-}
-
-func (r *quotaRunner) handleRefresh(complete chan struct{}) {
-	if complete != nil {
-		r.refreshDone = append(r.refreshDone, complete)
-	}
-	for _, slot := range r.slots.markRefresh(time.Now().UTC()) {
-		if complete != nil {
-			r.refreshPending[slot] = struct{}{}
-		}
-	}
-}
-
-func (r *quotaRunner) enableBinding(ctx context.Context, src quota.Source) error {
-	id := src.ID()
-	slot := r.slots[id]
-	if slot == nil {
-		slot = &quotaSlot{Source: src}
-		r.slots[id] = slot
-	}
-	if slot.Enabled || r.slots.hasConflict(src) {
-		return nil
-	}
-	slot.enable(src)
-	if err := r.store.saveQuota(ctx, slot.quotaBinding, nil); err != nil {
-		return err
-	}
-	r.notify()
-	return nil
-}
-
-func (r *quotaRunner) disableBinding(ctx context.Context, src quota.Source) error {
-	slot := r.slots[src.ID()]
+	slot := r.slots[action.Source.ID()]
 	if slot == nil || !slot.Enabled {
 		return nil
 	}
-	slot.disable()
-	delete(r.refreshPending, slot)
-	if err := r.store.saveQuota(ctx, slot.quotaBinding, nil); err != nil {
-		return err
-	}
-	r.notify()
-	return nil
+	r.end(slot, codeDisabled)
+	return r.keep(ctx, slot)
 }
 
 func (r *quotaRunner) handleJobDone(ctx context.Context, job *quotaJob) error {
@@ -333,12 +367,16 @@ func (r *quotaRunner) handleJobDone(ctx context.Context, job *quotaJob) error {
 	}
 	job.cancel()
 	slot.job = nil
+	if slot.Adapter != "" {
+		return r.finishAdapter(ctx, slot, job.result)
+	}
 	res := validateQuotaResult(slot, job.result)
 	slot.Record(time.Now().UTC(), res)
+	slot.follow(res)
 	if err := r.store.saveQuota(ctx, slot.quotaBinding, res.Samples); err != nil {
 		return err
 	}
-	delete(r.refreshPending, slot)
+	r.refresh.answered(slot)
 	r.notify()
 	return nil
 }
@@ -357,7 +395,7 @@ func (r *quotaRunner) continueGoFetch(ctx context.Context, slot *quotaSlot, job 
 	if err := r.store.keepGoKey(ctx, before, slot.quotaBinding); err != nil {
 		return false, err
 	}
-	worker := quotaWorker{store: r.store, roots: r.roots, fetch: r.fetch}
+	worker := r.worker()
 	src := slot.Source
 	r.running++
 	go func() {
@@ -372,7 +410,7 @@ func (r *quotaRunner) continueGoFetch(ctx context.Context, slot *quotaSlot, job 
 }
 
 func validateQuotaResult(slot *quotaSlot, res quota.Result) quota.Result {
-	if slot.Client == "opencode" && len(res.Samples) > 0 && (res.Subject == "" || slot.Pin != res.Subject) {
+	if slot.Asks("opencode") && len(res.Samples) > 0 && (res.Subject == "" || slot.Pin != res.Subject) {
 		return quota.Result{Code: "credential_changed"}
 	}
 	return res

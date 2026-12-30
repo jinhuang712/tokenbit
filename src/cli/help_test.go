@@ -60,6 +60,23 @@ func TestCommandHelpFlagParity(t *testing.T) {
 	}
 }
 
+func TestHelpExplainsTheBillingCycle(t *testing.T) {
+	doc, _ := commandHelp("economics")
+	flags, _ := doc["flags"].(map[string]string)
+	if text := flags["billing-cycle"]; !strings.Contains(text, "up to 120") {
+		t.Error(flags)
+	}
+	if text, _ := doc["description"].(string); !strings.Contains(text, " --billing-cycle N (0=current)") {
+		t.Error(text)
+	}
+	fields, _ := help["fields"].(map[string]string)
+	for _, name := range []string{"period_basis is billing_cycle, calendar_month", "custom", "previous_billing_cycles", "quota_month"} {
+		if !strings.Contains(fields["economics"], name) {
+			t.Errorf("the help on economics leaves out %s", name)
+		}
+	}
+}
+
 func TestCLITopHelpVariants(t *testing.T) {
 	t.Setenv("TOKENBIT_DATA_DIR", t.TempDir())
 	for _, args := range [][]string{
@@ -184,6 +201,9 @@ func TestArgumentErrorsNameTheFlag(t *testing.T) {
 		{"usage --nope", "unknown flag"},
 		{"usage --private-value=1", "unknown flag"},
 		{"plan set --plan", "--plan needs a value"},
+		{"economics --cycle 1", "unknown flag"},
+		{"economics --billing-cycle 121", "--billing-cycle out of range"},
+		{"economics --billing-cycle 1 --from 2026-01-02 --until 2026-01-03", "cannot combine with --billing-cycle"},
 	} {
 		var out, diag bytes.Buffer
 		if rc := runQuery(t.Context(), strings.Fields(c.args), &out, &diag); rc != exitInvalidArg || !strings.Contains(out.String(), c.want) || strings.Contains(out.String(), "private") {

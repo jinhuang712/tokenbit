@@ -5,38 +5,67 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
+// SchemaVersion numbers the JSON that the commands answer with, not the database.
+// It goes up when a field gets another name or another meaning.
+const SchemaVersion = 4
+
+// Query answers one request from a single state of the index.
 func (s *Store) Query(ctx context.Context, q Request) (Report, error) {
 	q.Now = normalizeQueryNow(q)
+	registered := s.registered()
 	var r Report
 	err := s.withReadTx(ctx, func(tx *sql.Tx) error {
-		r = Report{Version: 3, Filter: q.Filter}
-		p, err := loadObservation(ctx, tx, q, &r)
-		if err != nil {
-			return err
-		}
-		if err = prepareReportRequest(q, p, &r); err != nil {
-			return err
-		}
-		if err = populateReportContext(ctx, tx, q, p, &r); err != nil {
-			return err
-		}
-		if err = r.subscriptions(ctx, tx, q, p); err != nil {
-			return err
-		}
-		if err = executeQueryCommand(ctx, tx, q, p, &r); err != nil {
-			return err
-		}
-		r.trim(q)
-		return r.explainNothing(ctx, tx, q)
+		return queryReportTx(ctx, tx, q, registered, &r)
 	})
 	return r, err
+}
+
+func queryReportTx(ctx context.Context, tx *sql.Tx, q Request, registered extView, r *Report) error {
+	catalog, err := loadCatalog(ctx, tx)
+	if err != nil {
+		return err
+	}
+	q.catalog = &catalog
+	if !q.picksAccounts() || !q.hasSubscriptionFilter() {
+		q.accounts = ""
+	}
+	*r = Report{Version: SchemaVersion, Filter: q.Filter, Catalog: catalog, exts: registered}
+	p, err := loadObservation(ctx, tx, q, r)
+	if err != nil {
+		return err
+	}
+	if err = r.extensions(ctx, tx); err != nil {
+		return err
+	}
+	if err = prepareRequest(ctx, tx, &q, p, r); err != nil {
+		return err
+	}
+	if err = r.inferAccounts(ctx, tx, q, p); err != nil {
+		return err
+	}
+	if err = populateReportContext(ctx, tx, q, p, r); err != nil {
+		return err
+	}
+	if err = r.subscriptions(ctx, tx, q, p); err != nil {
+		return err
+	}
+	if err = executeQueryCommand(ctx, tx, q, p, r); err != nil {
+		return err
+	}
+	r.trim(q)
+	return r.explainNothing(ctx, tx, q)
+}
+
+// The account remains selected when switching a quota cycle to a date
+// range in model analysis. Ledger and weekly report filters are plan-wide.
+func (q Request) picksAccounts() bool {
+	return q.Desktop && (q.Command == "overview" || q.Command == "" || q.Command == "models")
 }
 
 func normalizeQueryNow(q Request) time.Time {
@@ -75,6 +104,17 @@ func loadObservation(ctx context.Context, tx *sql.Tx, q Request, r *Report) (met
 	return p, nil
 }
 
+// prepareRequest settles whose usage and which range the report is of.
+func prepareRequest(ctx context.Context, tx *sql.Tx, q *Request, p meter.Preferences, r *Report) error {
+	if q.CycleGroup != "" {
+		if err := r.quotaCycle(ctx, tx, *q, p.Resets); err != nil || r.withoutCycle() {
+			return err
+		}
+		q.Filter, q.BillingPeriod, q.TodayChart = r.Filter, false, false
+	}
+	return prepareReportRequest(*q, p, r)
+}
+
 func prepareReportRequest(q Request, p meter.Preferences, r *Report) error {
 	if q.Command == "models" {
 		if err := prepareModelsFilter(q, r); err != nil {
@@ -85,13 +125,16 @@ func prepareReportRequest(q Request, p meter.Preferences, r *Report) error {
 		return r.budgetRange(q, p)
 	}
 	if q.BillingPeriod {
-		one := billingPeriod(q.Now, p.BillingDay(r.Filter.Subscription, r.Filter.Account), q.Cycle)
+		day, _ := r.Filter.cycleDay(p)
+		one := billingPeriod(q.Now, day, q.BillingCycle)
 		r.Filter.From = &one.from
 		if !one.running(q.Now) {
 			r.Filter.Until = &one.end
 		}
 	}
-	r.ChartFrom, r.ChartTo = chartDays(r.Filter, q.Now)
+	if f := r.Filter; f.From != nil && f.Until != nil {
+		r.Hourly = hourly(f.From.Local(), *f.Until)
+	}
 	return nil
 }
 
@@ -112,7 +155,7 @@ func prepareModelsFilter(q Request, r *Report) error {
 		if q.Until != nil {
 			end = end.Add(-time.Nanosecond) // An explicit midnight bound excludes that day.
 		}
-		from := time.Date(end.Year(), end.Month(), end.Day()-6, 0, 0, 0, 0, end.Location())
+		from := MidnightAfter(end, -6)
 		f.From = &from
 	}
 	if !f.From.Before(*f.Until) {
@@ -124,7 +167,8 @@ func prepareModelsFilter(q Request, r *Report) error {
 
 func populateReportContext(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences, r *Report) error {
 	sumSourceCoverage(r)
-	if !q.Desktop || q.Command != "economics" { // The ledger finds its range first.
+	ledger := q.Desktop && q.Command == "economics" // It finds its range first.
+	if !ledger && !r.withoutCycle() {
 		if err := r.coverage(ctx, tx, q); err != nil {
 			return err
 		}
@@ -133,6 +177,9 @@ func populateReportContext(ctx context.Context, tx *sql.Tx, q Request, p meter.P
 		return err
 	}
 	if q.Desktop && q.Command != "activity" && q.Command != "discover" {
+		if err := r.idleCycles(ctx, tx, q.Now, p.Resets); err != nil {
+			return err
+		}
 		return loadDistinctAccounts(ctx, tx, r)
 	}
 	return nil
@@ -146,19 +193,33 @@ func sumSourceCoverage(r *Report) {
 	}
 }
 
+// quotaNow reports a query about the quotas as they are now.
+func (q Request) quotaNow() bool {
+	return q.Desktop || q.Command == "windows" || q.Command == "discover"
+}
+
 func populateQuotaAndWindows(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences, r *Report) error {
 	// Historical CLI reports never consult today's quota or mute state.
-	// A desktop viewing an old cycle still monitors the current windows.
-	current := q.Desktop || q.Command == "windows" || q.Command == "discover" || q.Command == "economics" && r.Filter.Until.Equal(q.Now)
+	// A desktop viewing an old billing cycle still monitors the current windows.
+	current := q.quotaNow() || q.Command == "economics" && r.Filter.Until.Equal(q.Now)
 	if current || q.Command == "status" {
 		if err := r.quotaStatus(ctx, tx, q.Desktop, q.Now, p.Resets); err != nil {
 			return err
 		}
 	}
-	if current {
-		return r.windows(ctx, tx, windowQueryOptions{now: q.Now, desktop: q.Desktop, resets: p.Resets})
+	if !current {
+		return nil
 	}
-	return nil
+	if err := r.windows(ctx, tx, windowQueryOptions{now: q.Now, desktop: q.Desktop, resets: p.Resets}); err != nil {
+		return err
+	}
+	if !q.quotaNow() {
+		return nil
+	}
+	if q.Command != "windows" {
+		r.offerQuotas(p.Disabled)
+	}
+	return r.observations(ctx, tx, q)
 }
 
 func loadDistinctAccounts(ctx context.Context, tx *sql.Tx, r *Report) error {
@@ -179,6 +240,9 @@ func loadDistinctAccounts(ctx context.Context, tx *sql.Tx, r *Report) error {
 
 func executeQueryCommand(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences, r *Report) error {
 	r.MetricState = "not_requested"
+	if r.withoutCycle() {
+		return nil
+	}
 	switch q.Command {
 	case "models":
 		return executeModelsCommand(ctx, tx, q, p, r)
@@ -215,7 +279,7 @@ func executeModelsCommand(ctx context.Context, tx *sql.Tx, q Request, p meter.Pr
 	if !q.Desktop {
 		return nil
 	}
-	if err := r.modelDays(ctx, tx); err != nil {
+	if err := r.modelDays(ctx, tx, q); err != nil {
 		return err
 	}
 	return r.allDays(ctx, tx)
@@ -259,10 +323,17 @@ func loadDesktopTrends(ctx context.Context, tx *sql.Tx, q Request, p meter.Prefe
 	f := r.Filter
 	switch q.Command {
 	case "overview", "":
+		if err := r.rangeUsage(ctx, tx, q); err != nil {
+			return err
+		}
 		if err := r.allDays(ctx, tx); err != nil || f.Subscription == "" {
 			return err
 		}
-		return r.expectedValue(ctx, tx, q, p, billingPeriod(q.Now, p.BillingDay(f.Subscription, f.Account), 0))
+		day, shared := f.cycleDay(p)
+		if !shared { // no one period is that of every picked account
+			return nil
+		}
+		return r.expectedValue(ctx, tx, q, p, billingPeriod(q.Now, day, 0))
 	default:
 		return nil
 	}
@@ -288,7 +359,7 @@ func paymentMatchesFilter(v meter.Payment, f Filter) bool {
 	if f.Account != "" && f.Account != v.Account {
 		return false
 	}
-	if f.Subscription != "" && f.Subscription != v.Subscription {
+	if !f.matchesSubscription(v.Subscription) || !f.matchesAccount(v.Subscription, v.Account) {
 		return false
 	}
 	if f.From != nil && v.At.Before(*f.From) {
@@ -323,10 +394,10 @@ func (r *Report) payments(p meter.Preferences, f Filter) {
 	}
 }
 
-func cycleStart(now time.Time, day int) time.Time {
+func billingCycleStart(now time.Time, day int) time.Time {
 	start := func(month time.Month) time.Time {
-		last := time.Date(now.Year(), month+1, 0, 0, 0, 0, 0, now.Location())
-		return time.Date(now.Year(), month, min(day, last.Day()), 0, 0, 0, 0, now.Location())
+		last := time.Date(now.Year(), month+1, 0, 12, 0, 0, 0, now.Location())
+		return Midnight(time.Date(now.Year(), month, min(day, last.Day()), 12, 0, 0, 0, now.Location()))
 	}
 	v := start(now.Month())
 	if v.After(now) {
@@ -335,47 +406,25 @@ func cycleStart(now time.Time, day int) time.Time {
 	return v
 }
 
-// candidates are the subscriptions that a client's connections usually belong
-// to. No connections means any of them.
-var candidates = []struct {
-	client       string
-	connections  []string
-	subscription string
-}{
-	{"codex", []string{"openai", "default"}, "chatgpt"},
-	{"claude", nil, "claude"},
-	{"gemini", nil, "google-ai-ultra"},
-	{"antigravity", nil, "google-ai-ultra"},
-	{"antigravity-cli", nil, "google-ai-ultra"},
-	{"opencode", []string{"opencode-go"}, "opencode-go"},
-}
-
-// Candidate is a hint for setup and for a filter that asks for inferred
-// usage. It is never passed to the billing calculation.
-func Candidate(client, connection string) string {
-	for _, c := range candidates {
-		if c.client == client && (c.connections == nil || slices.Contains(c.connections, connection)) {
-			return c.subscription
-		}
-	}
-	return ""
-}
+// defaultConnection is the one of a request whose log names none.
+const defaultConnection = meter.DefaultConnection
 
 // inferredClause matches a subscription's confirmed requests and those that
 // nothing is known about but whose client and connection point to it.
 // Conflicting evidence stays out.
-func inferredClause(subscription string) (string, []any) {
+func inferredClause(catalog meter.Catalog, subscription string) (string, []any) {
 	args := []any{subscription}
 	var routes []string
-	for _, c := range candidates {
-		if c.subscription != subscription {
-			continue
-		}
+	for _, c := range catalog.SubscriptionConnections(subscription) {
 		route := "client=?"
-		args = append(args, c.client)
-		if len(c.connections) > 0 {
-			route += " AND connection IN (?" + strings.Repeat(",?", len(c.connections)-1) + ")"
-			for _, connection := range c.connections {
+		args = append(args, c.Client)
+		switch {
+		case c.Connection != "":
+			route += " AND connection=?"
+			args = append(args, c.Connection)
+		case len(c.Except) > 0:
+			route += " AND connection NOT IN (?" + strings.Repeat(",?", len(c.Except)-1) + ")"
+			for _, connection := range c.Except {
 				args = append(args, connection)
 			}
 		}

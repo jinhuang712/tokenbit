@@ -17,7 +17,7 @@ const (
 	outlierFactor       = 4 // a reply this far off its model had a wrong clock or a pause
 	steadyReplies       = 5 // an average over fewer replies says little
 	steadyTokensPerHour = 2000
-	millisPerHour       = 3600 * 1000
+	speedReferenceDays  = 30 // that tell what is usual for a model, at the least
 )
 
 // WritingSpeed is how fast a model writes: its output tokens, thinking and
@@ -44,10 +44,11 @@ type HourlySpeed struct {
 	At     time.Time `json:"latest_at"`
 }
 
-// SpeedDay is the average of a model on one day of the reader's clock.
+// SpeedDay is the average of a model on one day of the reader's clock, or in
+// one hour where the charts show hours.
 type SpeedDay struct {
 	Model   string
-	Day     time.Time
+	At      time.Time // its start
 	Replies int
 	TPS     float64
 }
@@ -91,64 +92,99 @@ func (v writings) since(stamp int64) writings {
 	return v[i:]
 }
 
-// hourly expects the replies in the order of their times.
-func (v writings) hourly() *HourlySpeed {
-	var speeds []float64
-	out := &HourlySpeed{}
-	for len(v) > 0 {
-		hour := v[0].at / millisPerHour
-		n := len(v) - len(v.since((hour+1)*millisPerHour))
-		sum := v[:n].sum()
-		if n >= steadyReplies && sum.tokens >= steadyTokensPerHour {
-			speeds = append(speeds, sum.tps())
-			out.At = time.UnixMilli(hour * millisPerHour).UTC()
-		}
-		v = v[n:]
-	}
-	if len(speeds) == 0 {
+// hourly compares the hours of a clock.
+func (v writings) hourly(clock *time.Location) *HourlySpeed {
+	hours := v.hours(clock)
+	if len(hours) == 0 {
 		return nil
 	}
-	out.Hours, out.Latest = len(speeds), speeds[len(speeds)-1]
-	out.Min, out.Max = slices.Min(speeds), slices.Max(speeds)
-	out.Median = percentiles(speeds).P50
-	return out
+	speeds := make([]float64, len(hours))
+	for i, hour := range hours {
+		speeds[i] = hour.TPS
+	}
+	latest := hours[len(hours)-1]
+	return &HourlySpeed{
+		Hours: len(hours), Min: slices.Min(speeds), Median: percentiles(speeds).P50, Max: slices.Max(speeds),
+		Latest: latest.TPS, At: latest.At.UTC(),
+	}
 }
 
-func (v writings) daily(model string, first time.Time) []SpeedDay {
+func (v writings) hours(clock *time.Location) []SpeedDay {
+	return v.averages(clock, steadyTokensPerHour, func(at time.Time) (start, end time.Time) {
+		start = HourStart(at)
+		return start, start.Add(time.Hour)
+	})
+}
+
+func (v writings) days(clock *time.Location) []SpeedDay {
+	return v.averages(clock, 0, func(at time.Time) (start, end time.Time) {
+		start = Midnight(at)
+		return start, MidnightAfter(at, 1)
+	})
+}
+
+// averages splits the replies by the bounds around the first one that is left,
+// and leaves out a part that is too small to tell. It expects the replies in
+// the order of their times.
+func (v writings) averages(clock *time.Location, fewestTokens int64, bounds func(time.Time) (start, end time.Time)) []SpeedDay {
 	var out []SpeedDay
-	for v = v.since(first.UnixMilli()); len(v) > 0; {
-		at := time.UnixMilli(v[0].at).In(first.Location())
-		day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, first.Location())
-		n := len(v) - len(v.since(day.AddDate(0, 0, 1).UnixMilli()))
-		if n >= steadyReplies {
-			out = append(out, SpeedDay{Model: model, Day: day, Replies: n, TPS: v[:n].sum().tps()})
+	for len(v) > 0 {
+		start, end := bounds(time.UnixMilli(v[0].at).In(clock))
+		n := max(1, len(v)-len(v.since(end.UnixMilli())))
+		if sum := v[:n].sum(); n >= steadyReplies && sum.tokens >= fewestTokens {
+			out = append(out, SpeedDay{At: start, Replies: n, TPS: sum.tps()})
 		}
 		v = v[n:]
 	}
 	return out
 }
 
-// firstModelDay is where a chart of days that ends with until begins.
-func firstModelDay(until time.Time) time.Time {
-	return time.Date(until.Year(), until.Month(), until.Day()+1-DaysShown, 0, 0, 0, 0, until.Location())
+// firstReferenceDay is the first of the days that end with until and tell what
+// is usual for a model.
+func firstReferenceDay(until time.Time) time.Time {
+	return MidnightAfter(until, 1-speedReferenceDays)
 }
 
-// modelSpeeds always reads the days of the chart, so what is usual for a model
-// does not depend on the range that the figures are for.
+// speedReference are the first and the last day that tell what is usual for
+// the models of a range. They end today while the range is recent, move back
+// to an older one, and cover a longer one.
+func speedReference(f Filter, now time.Time) (first, last time.Time) {
+	last = localDay(now)
+	first = firstReferenceDay(last)
+	if f.From == nil || !f.From.Before(first) {
+		return first, last
+	}
+	if f.Until != nil && f.Until.Before(now) {
+		last = localDay(f.Until.Add(-time.Nanosecond))
+	}
+	if first = firstReferenceDay(last); f.From.Before(first) {
+		first = localDay(*f.From)
+	}
+	return first, last
+}
+
+// modelSpeeds reads more than the range where that is short, so what is usual
+// for a model does not depend on the range that the figures are for.
 func (r *Report) modelSpeeds(ctx context.Context, tx *sql.Tx, q Request) error {
-	byRoute, err := loadWritings(ctx, tx, r.chartFilter())
+	first, last := speedReference(r.Filter, q.Now)
+	until := MidnightAfter(last, 1)
+	reference := r.Filter
+	reference.From, reference.Until = &first, &until
+	byRoute, err := loadWritings(ctx, tx, reference)
 	if err != nil {
 		return err
 	}
 	picked := weeks{from: *r.Filter.From, until: *r.Filter.Until}
+	chart := r.chartFilter(q)
+	charted := weeks{from: *chart.From, until: *chart.Until}
 	for _, key := range slices.SortedFunc(maps.Keys(byRoute), func(a, b RouteKey) int { return strings.Compare(a.Model, b.Model) }) {
 		all := byRoute[key]
-		kept := all.typical()
+		typical := all.typical()
+		inRange := typical.during(picked)
 		if q.Desktop {
-			r.SpeedDays = append(r.SpeedDays, kept.daily(key.Model, r.ChartFrom)...)
+			r.chartSpeeds(key.Model, typical.during(charted))
 		}
 		i := slices.IndexFunc(r.Models, func(m ModelRow) bool { return m.RouteKey == key })
-		inRange := kept.during(picked)
 		if i < 0 || len(inRange) == 0 {
 			continue
 		}
@@ -157,10 +193,22 @@ func (r *Report) modelSpeeds(ctx context.Context, tx *sql.Tx, q Request) error {
 			Replies: len(inRange), Tokens: sum.tokens, Millis: sum.ms, TPS: sum.tps(),
 			Share:   float64(sum.tokens) / float64(r.Models[i].Output),
 			LeftOut: len(all.during(picked)) - len(inRange),
-			Hourly:  inRange.hourly(),
+			Hourly:  inRange.hourly(time.Local),
 		}
 	}
 	return nil
+}
+
+// chartSpeeds adds the hours of a model as its row compares them, or its days.
+func (r *Report) chartSpeeds(model string, charted writings) {
+	parts := charted.days
+	if r.Hourly {
+		parts = charted.hours
+	}
+	for _, part := range parts(time.Local) {
+		part.Model = model
+		r.SpeedDays = append(r.SpeedDays, part)
+	}
 }
 
 func loadWritings(ctx context.Context, tx *sql.Tx, f Filter) (map[RouteKey]writings, error) {

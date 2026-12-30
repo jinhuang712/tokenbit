@@ -18,16 +18,19 @@ import (
 )
 
 const (
-	schemaVersion  = 3
+	schemaVersion  = index.SchemaVersion
 	exitOK         = 0
 	exitError      = 1
 	exitInvalidArg = 2
 	exitCanceled   = 130
 	maxReportWeeks = 5200
-	maxCycleOffset = 120
 	defaultRows    = 50 // rows of a list, which a reader can still take in
 	minValidYear   = 1
 	maxValidYear   = 9999
+
+	billingCycleFlag = "billing-cycle"
+	quotaCycleFlag   = "quota-cycle"
+	previousFlag     = "previous"
 )
 
 // Run answers one command of the agent and gives the exit code.
@@ -77,7 +80,7 @@ func runQuery(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return encodeJSONOutput(out, doc)
 	}
-	if run := withoutIndex(norm[0]); run != nil {
+	if run := withoutIndex(ctx, norm[0]); run != nil {
 		return run(norm[1:], out, stderr)
 	}
 	q, err := parse(norm, time.Now().UTC())
@@ -97,8 +100,8 @@ func runQuery(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return encodeJSONOutput(out, r)
 }
 
-// withoutIndex finds a command that never reads the index.
-func withoutIndex(command string) func([]string, *json.Encoder, io.Writer) int {
+// withoutIndex finds a command that needs no index.
+func withoutIndex(ctx context.Context, command string) func([]string, *json.Encoder, io.Writer) int {
 	if command == "--version" || command == "-version" {
 		return runVersion
 	}
@@ -112,6 +115,12 @@ func withoutIndex(command string) func([]string, *json.Encoder, io.Writer) int {
 		aliasCommand:   runAlias,
 		bindingCommand: runBinding,
 		profileCommand: runProfile,
+		adapterCommand: func(args []string, out *json.Encoder, stderr io.Writer) int {
+			return runAdapter(ctx, args, out, stderr)
+		},
+		ingestCommand: func(args []string, out *json.Encoder, stderr io.Writer) int {
+			return runIngest(ctx, args, os.Stdin, out, stderr)
+		},
 	}[command]
 }
 
@@ -140,13 +149,23 @@ func executeIndexedQuery(ctx context.Context, q index.Request) (index.Report, er
 		return index.Report{}, err
 	}
 	defer func() { _ = db.Close() }()
-	return db.Query(ctx, q)
+	r, err := db.Query(ctx, q)
+	if err == nil && r.Cycle != nil && !r.Cycle.Available {
+		err = cycleError{*r.Cycle}
+	}
+	return r, err
 }
 
 type parsedFlags struct {
-	from  string
-	until string
-	week  int
+	from     string
+	until    string
+	week     int
+	previous bool
+	given    []string // the names of the flags, also of those that were set to their default
+}
+
+func (raw parsedFlags) has(names ...string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(raw.given, name) })
 }
 
 func parse(args []string, now time.Time) (index.Request, error) {
@@ -168,6 +187,7 @@ func parse(args []string, now time.Time) (index.Request, error) {
 	if err := parseCommandFlagSet(fs, args[1:], jsonFlag, helpFlag); err != nil {
 		return q, err
 	}
+	fs.Visit(func(f *flag.Flag) { raw.given = append(raw.given, f.Name) })
 	if err := validateParsedRequest(&q, raw); err != nil {
 		return q, err
 	}
@@ -220,7 +240,7 @@ func bindEconomicsFlags(fs *flag.FlagSet, q *index.Request, raw *parsedFlags) {
 	fs.StringVar(&q.Subscription, "subscription", "", "")
 	fs.StringVar(&q.Account, "account", "", "")
 	fs.BoolVar(&q.Inferred, "include-inferred", false, "")
-	fs.IntVar(&q.Cycle, "cycle", 0, "")
+	fs.IntVar(&q.BillingCycle, billingCycleFlag, 0, "")
 	fs.StringVar(&q.GoPlan, "go-plan", "", "")
 	fs.StringVar(&q.GoModel, "go-model", "", "")
 	fs.StringVar(&raw.from, "from", "", "")
@@ -248,6 +268,10 @@ func bindUsageFlags(fs *flag.FlagSet, q *index.Request, raw *parsedFlags) {
 	fs.StringVar(&q.Group, "group-by", group, "")
 	fs.StringVar(&raw.from, "from", "", "")
 	fs.StringVar(&raw.until, "until", "", "")
+	if q.Command != "activity" {
+		fs.StringVar(&q.CycleGroup, quotaCycleFlag, "", "")
+		fs.BoolVar(&raw.previous, previousFlag, false, "")
+	}
 	if q.Command != "models" {
 		fs.IntVar(&q.Limit, "limit", defaultRows, "")
 		fs.StringVar(&q.Sort, "sort", index.Sorts[0], "")
@@ -263,7 +287,10 @@ func validateParsedRequest(q *index.Request, raw parsedFlags) error {
 			return err
 		}
 	}
-	if q.Client != "" && !meter.Known(q.Client) {
+	if err := validateQuotaCycle(q, raw); err != nil {
+		return err
+	}
+	if q.Client != "" && !meter.ValidClient(q.Client) {
 		return cliArgError{command: q.Command, reason: "unknown client"}
 	}
 	if q.Limit < 0 {
@@ -273,6 +300,24 @@ func validateParsedRequest(q *index.Request, raw parsedFlags) error {
 		return cliArgError{command: q.Command, reason: "--sort is recent, tokens or cost"}
 	}
 	return validateGroupBy(q)
+}
+
+// validateQuotaCycle takes a cycle alone: it settles the account and the range.
+func validateQuotaCycle(q *index.Request, raw parsedFlags) error {
+	switch {
+	case !raw.has(quotaCycleFlag) && !raw.has(previousFlag):
+		return nil
+	case !raw.has(quotaCycleFlag):
+		return cliArgError{command: q.Command, reason: "--previous needs --quota-cycle"}
+	case q.CycleGroup == "":
+		return cliArgError{command: q.Command, reason: "--quota-cycle needs a quota_cycle_group of tokenbit windows"}
+	case raw.has("account", "subscription", "include-inferred", "from", "until"):
+		return cliArgError{command: q.Command, reason: "--quota-cycle sets the account and the range, and cannot combine with --account, --subscription, --include-inferred, --from or --until"}
+	}
+	if raw.previous {
+		q.CycleBack = 1
+	}
+	return nil
 }
 
 func validateGroupBy(q *index.Request) error {
@@ -292,11 +337,11 @@ func validateGroupBy(q *index.Request) error {
 }
 
 func validateEconomicsFlags(q *index.Request, raw parsedFlags) error {
-	if q.Cycle < 0 || q.Cycle > maxCycleOffset {
-		return cliArgError{command: q.Command, reason: "--cycle out of range"}
+	if q.BillingCycle < 0 || q.BillingCycle > index.MaxBillingCycleOffset {
+		return cliArgError{command: q.Command, reason: "--billing-cycle out of range"}
 	}
-	if (raw.from == "") != (raw.until == "") || raw.from != "" && q.Cycle != 0 {
-		return cliArgError{command: q.Command, reason: "--from and --until must be paired and cannot combine with --cycle"}
+	if (raw.from == "") != (raw.until == "") || raw.from != "" && raw.has(billingCycleFlag) {
+		return cliArgError{command: q.Command, reason: "--from and --until must be paired and cannot combine with --billing-cycle"}
 	}
 	if (q.GoPlan == "") != (q.GoModel == "") {
 		return cliArgError{command: q.Command, reason: "--go-plan and --go-model must be paired"}
@@ -304,7 +349,7 @@ func validateEconomicsFlags(q *index.Request, raw parsedFlags) error {
 	if q.GoPlan == "" {
 		return nil
 	}
-	if q.Account == "" || q.Cycle > 0 || !slices.Contains(meter.GoModels(q.GoPlan), q.GoModel) || q.Subscription != "" && q.Subscription != "opencode-go" {
+	if q.Account == "" || q.BillingCycle > 0 || !slices.Contains(meter.GoModels(q.GoPlan), q.GoModel) || q.Subscription != "" && q.Subscription != "opencode-go" {
 		return cliArgError{command: q.Command, reason: "invalid OpenCode Go parameters"}
 	}
 	q.Subscription = "opencode-go"

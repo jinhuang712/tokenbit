@@ -16,8 +16,8 @@ func glyph(name string, size float32, c s.Color) {
 	svgIcon("ui/"+name, size, c)
 }
 
-// svgIcon draws a file of icons, parsed once. A missing file keeps its room.
-func svgIcon(name string, size float32, c s.Color) ui.Element {
+// iconFile is a file of icons, parsed once, or nil if it is missing.
+func iconFile(name string) *ui.SVG {
 	svg, ok := icons[name]
 	if !ok {
 		data, err := logos.ReadFile("icons/" + name + ".svg")
@@ -29,25 +29,16 @@ func svgIcon(name string, size float32, c s.Color) ui.Element {
 		}
 		icons[name] = svg
 	}
+	return svg
+}
+
+// svgIcon draws a file of icons. A missing one keeps its room.
+func svgIcon(name string, size float32, c s.Color) ui.Element {
+	svg := iconFile(name)
 	if svg == nil {
 		return ui.Box().Style(s.Width(size), s.Height(size), s.Shrink(0))
 	}
 	return ui.Icon(svg).Style(s.Width(size), s.Height(size), s.Shrink(0), s.TextColor(c))
-}
-
-// logoName is the logo file of a client or a model's vendor.
-func logoName(client string) string {
-	switch client {
-	case "claude-desktop":
-		return "claude"
-	case "codex", "chatgpt":
-		return "openai"
-	case "antigravity-cli", "google-ai-ultra":
-		return "antigravity"
-	case "opencode-go":
-		return "opencode"
-	}
-	return client
 }
 
 // brandTint draws a client's logo in c. Claude keeps its orange, the only

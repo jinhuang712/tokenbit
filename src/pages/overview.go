@@ -6,31 +6,101 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/jinhuang712/tokenbit/src/index"
 )
 
 // pnLeadWidth is the first column of the page: the first figure above, the
 // account names below, so the quota squares line up with the figures.
 const pnLeadWidth = 186
 
-// pnApart is the space between two parts of the overview.
-const pnApart = 34
+// The other figures share the rest of the row. Quotas of up to two windows an
+// account stand in the same columns.
+const (
+	pnFigureMidShare = 1.5
+	pnFigureEndShare = 1.
+)
 
-// pnOverview is one long page: the figures of the range, the days, the weeks,
-// and what each account has left. Each part has the whole width.
-func pnOverview(v *Screen, nav func(Selection), mute func(string)) {
+const (
+	pnApart      = 34 // between two parts of the overview
+	pnScopeTall  = 22
+	pnScopeText  = 13
+	pnScopeAside = 8
+	pnScopeGap   = 14 // from the range to the chart of one subscription
+)
+
+// pnOverview keeps the selected totals and charts together. The variable
+// number of accounts below them never moves the charts.
+func pnOverview(v *Screen, nav func(Selection), mute func(string), b *accountBoard) {
+	if v.Select.Account != "" {
+		pnAccountPage(v, nav, mute)
+		return
+	}
 	pnPage("overview", func() { pnRangeHeader(v, nav) }, func() {
-		if v.Select.Subscription != "" {
-			pnSubscription(v, nav, mute)
-			return
+		switch {
+		case v.Select.Subscription.One() != "":
+			pnSubscription(v, nav, mute, b)
+		case v.newcomer():
+			pnWelcome(v)
+		default:
+			pnWhole(v, nav, mute, b)
 		}
-		pnFigures(v)
-		pnSpace(pnApart)
-		pnDaily(v, pnPlotTall, nav)
-		pnSpace(pnApart - pnPlotFoot/2)
-		pnActivity(v)
-		pnSpace(pnApart - pnPlotFoot/2)
-		pnQuota(v, nav, mute)
 	})
+}
+
+func pnWhole(v *Screen, nav func(Selection), mute func(string), b *accountBoard) {
+	if v.Total.Requests == 0 {
+		pnScope(v)
+		pnSpace(pnScopeGap)
+	}
+	pnFigures(v)
+	pnSpace(pnApart)
+	pnDaily(v, pnPlotTall, nav)
+	pnSpace(pnApart - pnPlotFoot/2)
+	pnActivityNav(v, nav)
+	pnSpace(pnApart - pnPlotFoot/2)
+	pnQuota(v, nav, mute, b)
+}
+
+// pnScope parts what is left now from what was used in the range, and names the
+// range that everything below it is for.
+func pnScope(v *Screen) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(pnScopeTall), s.Shrink(0), s.Align(s.Center), s.Gap(10)).Children(func() {
+		pnText(usageScope(v), pnScopeText, pnSub).Style(s.NoWrap(true), s.Shrink(0), s.FontFeatures(pnDigits))
+		ui.Box().Style(s.Grow(1), s.Height(1), s.Background(pnRule))
+		if last := lastUsed(v); last != "" {
+			pnText(last, 12, pnMute).Style(s.NoWrap(true), s.Shrink(0), s.FontFeatures(pnDigits))
+		}
+	})
+}
+
+func pnEmptyUsage(v *Screen) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(pnScopeTall), s.Align(s.Center), s.Gap(pnScopeAside)).Children(func() {
+		glyph("bars", pnTitleIcon, pnIcon)
+		pnBold(pnNoUsage(v), pnScopeText, pnSub, false).Style(pnFit).TooltipTruncated()
+		if last := lastUsed(v); last != "" {
+			pnText("·  "+last, pnScopeText, pnMute).Style(s.Shrink(0), s.NoWrap(true), s.FontFeatures(pnDigits))
+		}
+	})
+}
+
+func usageScope(v *Screen) string { return Say(v.about("用量"), "Usage · "+v.chartName()) }
+
+// lastUsed tells a range without usage from a computer without any: it names the
+// last day on record that has some.
+func lastUsed(v *Screen) string {
+	i := len(v.Days) - 1
+	for i >= 0 && v.Days[i].Total == 0 {
+		i--
+	}
+	if v.Total.Requests > 0 || i < 0 {
+		return ""
+	}
+	last, at := v.Days[i].At, v.covered()
+	if !last.Before(index.Midnight(at.from)) && last.Before(at.until) {
+		return "" // it is one of the range, of which only a part is picked
+	}
+	return fmt.Sprintf(Say("最近记录 %s", "Last recorded %s"), dateText(last.Local(), pnNow(v)))
 }
 
 func pnSpace(height float32) { ui.Box().Style(s.Height(height), s.Shrink(0)) }
@@ -40,9 +110,9 @@ func pnFigures(v *Screen) {
 	ui.Row().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
 		pnFigure(0, "token", Say("Token", "Tokens"), pnFigureText(t, pnTotal(t.Token)), "")
 		more, why := pnUnpriced(t)
-		pnFigure(1.5, "price", Say("等价估值", "API value"), pnMoney(t.USD), more).Tooltip(why)
-		pnFigure(1.5, "cache", Say("缓存命中", "Cache hits"), pnFrac(t.Hit), "")
-		pnFigure(1, "output", Say("输出", "Output"), pnFigureText(t, pnTotal(t.Output)), "")
+		pnFigure(pnFigureMidShare, "price", Say("等价估值", "API value"), pnMoney(t.USD), more).Tooltip(why)
+		pnFigure(pnFigureMidShare, "cache", Say("缓存命中", "Cache hits"), pnFrac(t.Hit), "")
+		pnFigure(pnFigureEndShare, "output", Say("输出", "Output"), pnFigureText(t, pnTotal(t.Output)), "")
 	})
 }
 
@@ -71,10 +141,14 @@ func pnFigureText(t stats, text string) string {
 func pnFigure(grow float32, icon, label, value, more string) ui.Element {
 	width := s.Of(s.Width(pnLeadWidth), s.Shrink(0))
 	if grow > 0 {
-		width = s.Of(s.Grow(grow), s.Basis(0), s.MinWidth(0))
+		width = pnShare(grow)
 	}
 	return pnFigureAt(19, width, pnFigureName{icon, label}, value, more)
 }
+
+// pnShare is the width of a column that takes its share of a row, whatever it
+// holds.
+func pnShare(grow float32) s.Attr { return s.Of(s.Grow(grow), s.Basis(0), s.MinWidth(0)) }
 
 type pnFigureName struct{ icon, label string }
 

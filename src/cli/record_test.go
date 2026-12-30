@@ -99,7 +99,7 @@ func TestResetCommand(t *testing.T) {
 }
 
 func TestBindingCommand(t *testing.T) {
-	const route = " --client claude --connection anthropic --profile default"
+	const route = " --client claude --connection default --profile default"
 	dir := t.TempDir()
 	runSettings(t, dir, []settingStep{
 		{"binding", `"bindings":[]`},
@@ -132,7 +132,7 @@ func TestProfileCommand(t *testing.T) {
 func TestHelpTellsWhichCommandsWrite(t *testing.T) {
 	for name := range settingDocs {
 		doc, ok := commandHelp(name)
-		if !ok || doc["read_only"] != false || withoutIndex(name) == nil {
+		if !ok || doc["read_only"] != false || withoutIndex(t.Context(), name) == nil {
 			t.Error(name, doc)
 		}
 	}

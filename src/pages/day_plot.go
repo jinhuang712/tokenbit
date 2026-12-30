@@ -7,52 +7,48 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// dailyPlot draws the days as blocks under a soft line. A day without a
+// dailyPlot draws days, or hours, as blocks under a soft line. A day without a
 // record breaks the line, so nothing reads as a day of zero tokens.
 type dailyPlot struct {
 	dayScale
 
-	days      []point
-	lit       litDays
-	open      bool // the last day is today, which still fills
-	height    float32
-	line      s.Color
-	tones     []s.Color             // of the parts of a day, in the order they stack
-	split     func(day int) []int64 // the parts of a day, one for each tone
-	tip       func(day int) chartTip
-	top, tick float64
+	days       []point
+	line       timeline // that the days are along
+	height     float32
+	ink        s.Color               // of the line
+	tones      []s.Color             // of the parts of a day, in the order they stack
+	blockAlpha float32               // how strong the tones are
+	split      func(day int) []int64 // the parts of a day, one for each tone
+	tip        func(day int) chartTip
+	top, tick  float64
 
-	rise     []*move // the days to their heights, as parts of the chart
-	from, to *move   // the ends of the range
-	at       dayFrame
+	rise []*move   // the days to their heights, as parts of the chart
+	now  []float32 // the heights in one frame
 }
 
-// dayFrame is what of the chart shows in one frame.
-type dayFrame struct {
-	heights  []float32
-	from, to float32
-}
+const (
+	pnUsageBlocks = .8
+	pnWeekBlocks  = .5 // behind the lines of two weeks
 
-// move has the chart rise when its page opens, and go to new figures later.
-func (d *dailyPlot) move(m *moves) {
+	// The hours of yesterday on the chart of today.
+	pnDimBlocks = .36
+	pnDimLine   = .42
+
+	// The still-filling hour or day stays softer than finished ones.
+	pnOpenBlocks = .5
+)
+
+// heights are the days as parts of the chart.
+func (d dailyPlot) heights() []float32 {
 	heights := make([]float32, len(d.days))
 	for i, day := range d.days {
 		heights[i] = float32(float64(day.Total) / d.top)
 	}
-	d.rise = m.row("day ", heights)
-	to := func(name string, day int) *move { return m.to(name, float32(day), float32(day)) }
-	if d.lit.framed {
-		to = func(name string, day int) *move { return m.jump(name, float32(day)) }
-	}
-	d.from, d.to = to("from", d.lit.from), to("to", d.lit.to)
-}
-
-func (d *dailyPlot) frame(p *ui.Painter) {
-	d.at = dayFrame{nowAll(p, d.rise), d.from.now(p), d.to.now(p)}
+	return heights
 }
 
 // reach is where a day reaches in this frame.
-func (d dailyPlot) reach(day int) float32 { return d.box.Y + d.box.H*(1-d.at.heights[day]) }
+func (d dailyPlot) reach(day int) float32 { return d.box.Y + d.box.H*(1-d.now[day]) }
 
 func (d dailyPlot) in(r ui.Rect) dailyPlot {
 	d.dayScale = scaleDays(r, len(d.days), d.height)
@@ -66,10 +62,11 @@ func (d dailyPlot) y(total int64) float32 {
 }
 
 func (d dailyPlot) draw(p *ui.Painter) {
-	d.frame(p)
+	d.now = nowAll(p, d.rise)
 	d.drawLabels(p)
 	var line ui.Path
-	for _, run := range d.runs() {
+	runs := d.runs()
+	for _, run := range runs {
 		x, y := make([]float32, len(run)), make([]float32, len(run))
 		for k, i := range run {
 			x[k], y[k] = d.x(i), d.reach(i)
@@ -78,65 +75,33 @@ func (d dailyPlot) draw(p *ui.Painter) {
 		d.drawBlocks(p, run, curve)
 		curve.addTo(&line)
 	}
-	d.drawLine(p, &line)
-	d.drawLoneDays(p)
-	if d.open {
-		d.drawToday(p)
-	}
+	d.lit(p, d.line, func(strength float32) {
+		p.StrokePath(&line, 1.5, d.ink.Alpha(strength))
+		for _, run := range runs {
+			if len(run) == 1 && !d.leadsToOpen(run[0]) { // no line reaches a day without a neighbour
+				pnDot(p, d.x(run[0]), d.reach(run[0]), pnLoneDot, d.ink.Alpha(strength))
+			}
+		}
+	})
+	d.drawOpen(p)
 	d.drawPeak(p)
-}
-
-// drawLine draws the line over the blocks, dimmer outside the range.
-func (d dailyPlot) drawLine(p *ui.Painter, line *ui.Path) {
-	left, right := d.box.X-pnBlock, d.box.X+d.box.W+pnBlock
-	from, to := left, right
-	if d.at.from > 0 {
-		from = d.dayScale.x(d.at.from)
-	}
-	if d.at.to < float32(len(d.days)) {
-		to = d.dayScale.x(d.at.to - 1)
-	}
-	if d.lit.framed {
-		from, to = d.edges(d.lit)
-	}
-	part := func(from, to, alpha float32) {
-		clip := ui.Rect{X: from, Y: d.box.Y - pnPlotFoot, W: to - from, H: d.box.H + 2*pnPlotFoot}
-		p.Clip(clip, 0, func() { p.StrokePath(line, 1.5, d.line.Alpha(alpha)) })
-	}
-	part(left, from, .5)
-	part(from, to, 1)
-	part(to, right, .5)
-}
-
-// drawLoneDays marks a day without a neighbour, which no line reaches.
-func (d dailyPlot) drawLoneDays(p *ui.Painter) {
-	for _, run := range d.runs() {
-		if len(run) > 1 {
-			continue
-		}
-		tone := d.line
-		if !d.lit.has(run[0]) {
-			tone = d.line.Alpha(.5)
-		}
-		pnDot(p, d.x(run[0]), d.reach(run[0]), pnLoneDot, tone)
-	}
 }
 
 // runs are the unbroken stretches of finished days that have a record.
 func (d dailyPlot) runs() [][]int {
 	var out [][]int
-	open, days := false, d.days
-	if d.open {
-		days = days[:len(days)-1]
+	on, days := false, d.days
+	if d.line.open >= 0 {
+		days = days[:d.line.open]
 	}
 	for i, day := range days {
 		if day.Total <= 0 {
-			open = false
+			on = false
 			continue
 		}
-		if !open {
+		if !on {
 			out = append(out, nil)
-			open = true
+			on = true
 		}
 		out[len(out)-1] = append(out[len(out)-1], i)
 	}
@@ -144,39 +109,39 @@ func (d dailyPlot) runs() [][]int {
 }
 
 // drawBlocks fills the room under a run's curve with columns of blocks. A
-// column takes the tools of the day nearest to it.
+// column takes the tools of the day nearest to it; a single day stands centred
+// on its own mark.
 func (d dailyPlot) drawBlocks(p *ui.Painter, run []int, curve smooth) {
+	if len(run) == 1 {
+		rows := (d.box.Y + d.box.H - d.reach(run[0])) / pnBlockPitch
+		d.drawColumn(p, d.x(run[0])-pnBlock/2, rows, run[0])
+		return
+	}
+	left := d.left - pnBlock/2
 	first, last := float32(run[0])*d.step/pnBlockPitch, float32(run[len(run)-1])*d.step/pnBlockPitch
 	from, to := int(math.Ceil(float64(first))), int(last)
-	if len(run) == 1 {
-		from = int(math.Round(float64(first)))
-		to = from
-	}
 	for c := from; c <= to; c++ {
 		at := max(0, float32(c)*pnBlockPitch/d.step-float32(run[0]))
 		i := min(int(at), len(run)-1)
 		f := at - float32(i)
-		if len(run) == 1 {
-			f = 0
-		}
 		near := run[i]
 		if f >= .5 && i < len(run)-1 {
 			near = run[i+1]
 		}
 		rows := (d.box.Y + d.box.H - curve.at(i, f)) / pnBlockPitch
-		d.drawColumn(p, d.box.X+float32(c)*pnBlockPitch, rows, near, d.at.lit(float32(run[0])+at))
+		d.drawColumn(p, left+float32(c)*pnBlockPitch, rows, near)
 	}
 }
 
-// lit is how bright the blocks at that place among the days are.
-func (f dayFrame) lit(at float32) float32 {
-	if at < f.from-.5 || at >= f.to-.5 {
-		return .5
+func (d dailyPlot) drawColumn(p *ui.Painter, x, rows float32, day int) {
+	alpha := d.blockAlpha
+	if day < d.line.litFrom {
+		alpha = pnDimBlocks
 	}
-	return .8
+	d.fillColumn(p, x, rows, day, alpha)
 }
 
-func (d dailyPlot) drawColumn(p *ui.Painter, x, rows float32, day int, alpha float32) {
+func (d dailyPlot) fillColumn(p *ui.Painter, x, rows float32, day int, alpha float32) {
 	y := d.box.Y + d.box.H - pnBlock
 	for part, n := range splitRows(d.split(day), rows) {
 		for range n {
@@ -187,7 +152,8 @@ func (d dailyPlot) drawColumn(p *ui.Painter, x, rows float32, day int, alpha flo
 }
 
 // splitRows shares a column's whole blocks among the parts of the day. Shares
-// under a block go to the largest part, so the column keeps its height.
+// under a block go to the largest part, and rounding excess comes off the
+// parts that rounded up most, so the column keeps its height.
 func splitRows(parts []int64, rows float32) []int {
 	out := make([]int, len(parts))
 	whole, used, big := int(max(rows, 0)), 0, 0
@@ -195,67 +161,152 @@ func splitRows(parts []int64, rows float32) []int {
 	for _, n := range parts {
 		total += n
 	}
+	if len(parts) == 0 || whole == 0 || total <= 0 {
+		return out
+	}
+	shares := make([]float64, len(parts))
 	for k, n := range parts {
 		if n > parts[big] {
 			big = k
 		}
-		if share := float64(n) / float64(max(total, 1)) * float64(rows); share >= .8 {
-			out[k] = int(math.Round(share))
+		shares[k] = float64(n) / float64(total) * float64(rows)
+		if shares[k] >= .8 {
+			out[k] = int(math.Round(shares[k]))
 			used += out[k]
 		}
 	}
-	out[big] = max(0, out[big]+whole-used)
+	if used < whole {
+		out[big] += whole - used
+		return out
+	}
+	trimRows(out, parts, shares, used-whole)
 	return out
 }
 
-// drawToday leads to the day that is still filling, marked with a ring.
-func (d dailyPlot) drawToday(p *ui.Painter) {
-	last := len(d.days) - 1
-	if d.days[last].Total <= 0 {
+// trimRows drops excess rounded blocks from the parts that rounded up most.
+func trimRows(out []int, parts []int64, shares []float64, extra int) {
+	for range extra {
+		drop := mostRoundedUp(out, parts, shares)
+		if drop < 0 {
+			return
+		}
+		out[drop]--
+	}
+}
+
+func mostRoundedUp(out []int, parts []int64, shares []float64) int {
+	drop := -1
+	for k, n := range out {
+		if n > 0 && (drop < 0 || moreExcess(out, parts, shares, k, drop)) {
+			drop = k
+		}
+	}
+	return drop
+}
+
+func moreExcess(out []int, parts []int64, shares []float64, a, b int) bool {
+	ea, eb := float64(out[a])-shares[a], float64(out[b])-shares[b]
+	return ea > eb || ea == eb && parts[a] < parts[b]
+}
+
+func (d dailyPlot) openActive() bool {
+	return d.line.open >= 0 && d.line.open < len(d.days) && d.days[d.line.open].Total > 0
+}
+
+func (d dailyPlot) leadsToOpen(day int) bool {
+	return d.openActive() && d.line.open > 0 && day == d.line.open-1
+}
+
+// drawOpen leads to the day that is still filling, marked with a ring and
+// softer blocks under its dashed span.
+func (d dailyPlot) drawOpen(p *ui.Painter) {
+	if !d.openActive() {
 		return
 	}
-	x, y := d.x(last), d.reach(last)
-	if last > 0 && d.days[last-1].Total > 0 {
-		x0, y0 := d.x(last-1), d.reach(last-1)
-		mid := (x0 + x) / 2
+	open := d.line.open
+	x, y := d.x(open), d.reach(open)
+	if open > 0 && d.days[open-1].Total > 0 {
+		x0, y0 := d.x(open-1), d.reach(open-1)
+		curve := newSmooth([]float32{x0, x}, []float32{y0, y})
+		d.drawOpenBlocks(p, open, curve)
 		var lead ui.Path
-		lead.MoveTo(x0, y0).CubeTo(mid, y0, mid, y, x, y).Dash(0, .01, 5)
-		p.StrokePath(&lead, 1.5, d.line.Alpha(.7))
+		curve.addTo(&lead)
+		lead.Dash(0, .01, 5)
+		d.lit(p, d.line, func(strength float32) { p.StrokePath(&lead, 1.5, d.ink.Alpha(.7*strength)) })
+	} else {
+		rows := (d.box.Y + d.box.H - y) / pnBlockPitch
+		d.fillColumn(p, x-pnBlock/2, rows, open, d.blockAlpha*pnOpenBlocks)
 	}
-	pnDot(p, x, y, 3.7, d.line)
+	pnDot(p, x, y, 3.7, d.ink)
 	pnDot(p, x, y, 2.3, pnBase)
 }
 
-// drawPeak marks the highest day of the range. Its figure stands above, and
-// to the side where the line goes on up to a day outside the range.
+func (d dailyPlot) drawOpenBlocks(p *ui.Painter, open int, curve smooth) {
+	x0, x := d.x(open-1), d.x(open)
+	if x <= x0 {
+		return
+	}
+	startX := d.left - pnBlock/2 + float32(int(float32(open-1)*d.step/pnBlockPitch)+1)*pnBlockPitch
+	if open < 2 || d.days[open-2].Total <= 0 {
+		startX = x0 - pnBlock/2 + pnBlockPitch
+	}
+	alpha := d.blockAlpha * pnOpenBlocks
+	for cx := startX; cx <= x; cx += pnBlockPitch {
+		f := min(max((cx+pnBlock/2-x0)/(x-x0), 0), 1)
+		near := open - 1
+		if f >= .5 {
+			near = open
+		}
+		rows := (d.box.Y + d.box.H - curve.at(0, f)) / pnBlockPitch
+		d.fillColumn(p, cx, rows, near, alpha)
+	}
+}
+
+// peak is the highest day of the picked range, or -1 if it has no use.
+func (d dailyPlot) peak() (top int64, at int) {
+	if top, at = pnTop(d.days[d.line.litFrom:]); at >= 0 {
+		at += d.line.litFrom
+	}
+	return top, at
+}
+
+// higher reports a day of the chart with more use than another one.
+func (d dailyPlot) higher(day, than int) bool {
+	return day >= 0 && day < len(d.days) && d.days[day].Total > d.days[than].Total
+}
+
+// peakLeft is where the figure of a day begins: over the middle of it, or
+// aside where the day before or after is higher and would be behind it.
+func (d dailyPlot) peakLeft(at int, width float32) float32 {
+	left := d.x(at) - width/2
+	switch {
+	case d.higher(at-1, at):
+		left = d.x(at) + pnPeakGap
+	case d.higher(at+1, at):
+		left = d.x(at) - width - pnPeakGap
+	}
+	return min(max(left, d.box.X), d.box.X+d.box.W+pnBlock-width)
+}
+
+// drawPeak marks the highest day of the picked range, with its figure above.
 func (d dailyPlot) drawPeak(p *ui.Painter) {
-	top, at := pnTop(d.days[d.lit.from:d.lit.to])
+	top, at := d.peak()
 	if at < 0 {
 		return
 	}
-	at += d.lit.from
 	x, y := d.x(at), d.reach(at)
-	if !d.open || at < len(d.days)-1 {
+	if at != d.line.open {
 		pnDot(p, x, y, 2.6, pnBright)
 	}
 	label := p.ShapeText(pnTotal(top), s.Of(s.FontSize(12), s.FontWeight(s.Medium)), 0)
-	left := x - label.Width/2
-	before := at > 0 && d.days[at-1].Total > top
-	after := at < len(d.days)-1 && d.days[at+1].Total > top
-	switch {
-	case before && after:
-		return // the line passes on both sides, and the page has the figure
-	case before:
-		left = x + pnPeakGap
-	case after:
-		left = x - label.Width - pnPeakGap
+	left, above := d.peakLeft(at, label.Width), y-label.Height-pnPeakGap
+	if d.higher(at-1, at) && left < d.x(at-1)+pnBlock/2 {
+		// The hour at the edge of the chart has less room aside than its figure
+		// needs, which then has a ground of its own on the blocks before it.
+		const gap = pnBlockPitch - pnBlock
+		p.Fill(ui.Rect{X: left - gap, Y: above, W: label.Width + gap, H: label.Height}, pnBase, 0)
 	}
-	from, to := d.box.X, d.box.X+d.box.W+pnBlock
-	if band, end := d.edges(d.lit); d.lit.framed && end-band > label.Width {
-		aside := min(pnPeakGap, (end-band-label.Width)/2)
-		from, to = band+aside, end-aside
-	}
-	p.Text(label, min(max(left, from), to-label.Width), y-label.Height-pnPeakGap, pnInk)
+	p.Text(label, left, above, pnInk)
 }
 
 func (d dailyPlot) drawLabels(p *ui.Painter) {
@@ -263,9 +314,9 @@ func (d dailyPlot) drawLabels(p *ui.Painter) {
 		label := pnPlotLabel(p, pnCompact(int64(v)))
 		p.Text(label, d.box.X-pnAxisRoom, d.y(int64(v))-label.Height/2, pnMute)
 	}
-	for _, i := range d.dates(len(d.days)) {
-		label := pnPlotLabel(p, d.days[i].At.Format(dayLayout()))
-		p.Text(label, d.x(i)-label.Width/2, d.box.Y+d.box.H+9, pnMute)
+	for _, i := range d.ticks(d.line) {
+		label := pnPlotLabel(p, d.line.mark(i))
+		p.Text(label, d.labelLeft(i, label.Width), d.box.Y+d.box.H+9, pnMute)
 	}
 }
 

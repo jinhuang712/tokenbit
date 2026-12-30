@@ -2,6 +2,29 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.6 — 2026-12-31
+
+### Added
+
+- **Usage by quota cycle.** Pages and commands can follow the quota window of an account instead of calendar dates, for the running cycle and the one before: `tokenbit usage --quota-cycle GROUP`, with `--previous`.
+- **Claude's quota on a Mac without a status line.** When no fresh reading is there and Claude is turned on in Settings, Tokenbit asks your local Claude Code for it, about every four minutes. It sends no prompt.
+- **Adapters for tools that Tokenbit does not know**, as small programs in any language. [CLI.md](CLI.md) has the commands and what each system enforces.
+
+### Changed
+
+- **The command renames two things, and its answers now say `schema_version` 4.** The flag `--cycle` is now `--billing-cycle`, and the field `previous_cycles` is now `previous_billing_cycles`. An agent that read CLI.md before should read it again.
+
+- Collapse fully reset accounts and empty plan views, keep quota warnings visible on hover, and simplify chart and estimate notes.
+- Overview keeps usage, trends and activity above the quota list. Each quota row shows its own warning. Hover over Refresh for the latest reading time. Menu bar rows and notifications open the relevant quota.
+- Keep plan filters and selected dates between pages, open days in the activity calendar, step back through a chart selection and pin readings with the keyboard or mouse.
+- Sort model tables and see each model’s share. Click rows to pick any number of models, which alone keep their colour in the chart, and compare two of them directly. Charts leave gaps where speed or quota data is missing.
+- Plan value separates payments from estimates. Report summarizes the largest changes and compares quota use in percentage points.
+- An empty quota is amber on every page and in the menu bar, and its plan has the amber dot in the sidebar. It used to be the quietest row.
+- An account that used more than its estimate now says so, with a share of >100%, instead of a dash.
+- English pages write every date the same way, such as Dec 31, and call the weekly limit by one name.
+- Settings shows how to get the first reading, retry one failed check and see which plans still need attention.
+- **Tokenbit works less.** When its window is behind others, on another desktop or on a dark screen, it now rests as if the window were closed, and catches up as soon as you see it again. An open window also refreshes itself less often on pages that take long to work out, and the plan value page takes about a third less work.
+
 ## 0.1.5 — 2026-12-26
 
 ### Changed

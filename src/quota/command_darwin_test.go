@@ -76,4 +76,91 @@ echo '{"id":4,"result":{"account":{"type":"chatgpt"},"workspaceRouting":{"chatgp
 			t.Fatal("auth file modified")
 		}
 	})
+	t.Run("claude", func(t *testing.T) {
+		testIsolatedClaudeSDK(t, ctx, home, install)
+	})
+}
+
+func testIsolatedClaudeSDK(t *testing.T, ctx context.Context, home string, install func(name, body string)) {
+	t.Helper()
+	claudeDir := filepath.Join(home, ".claude")
+	projects := filepath.Join(claudeDir, "projects")
+	if err := os.MkdirAll(projects, 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	fiveReset := now.Add(2 * time.Hour).Format(time.RFC3339)
+	weekReset := now.Add(48 * time.Hour).Format(time.RFC3339)
+	install("claude", `
+[ "$1" = "-p" ]
+[ -z "${CLAUDE_CONFIG_DIR:-}" ]
+[ "${DISABLE_AUTOUPDATER:-}" = "1" ]
+[ "${DISABLE_TELEMETRY:-}" = "1" ]
+if (echo bad > "$HOME/leak"); then exit 1; fi
+echo allowed > "$TMPDIR/temp"
+echo '{"type":"system","subtype":"ui_invalidate"}'
+read -r line
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"stored_login_organization_uuid":"0A1B2C3D-0000-4000-8000-00000000000A"}}}'
+read -r line
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":7,"utilization_precise":6.5,"resets_at":"%s"},"seven_day":{"utilization":58,"utilization_precise":57.3,"resets_at":"%s"}}}}}\n' "`+fiveReset+`" "`+weekReset+`"
+`)
+	src := Source{Profile: "p", Account: "claude-p", Client: "claude", Subscription: "claude"}
+	got := readClaudeWithSDK(ctx, src, claudeReadTarget{dir: t.TempDir(), projects: projects, now: now})
+	wantOrg := "org-" + meter.Hash("0a1b2c3d-0000-4000-8000-00000000000a")
+	if got.Code != "" || got.Subject != wantOrg || len(got.Samples) != 2 {
+		t.Fatalf("sdk result: %+v", got)
+	}
+	if *got.Samples[0].Used != 6.5 || *got.Samples[1].Used != 57.3 || got.Samples[0].Origin != claudeSDKOrigin || got.Samples[0].Account != wantOrg || got.Samples[0].Fixed {
+		t.Fatalf("unexpected sdk samples: %+v", got.Samples)
+	}
+	if _, err := os.Stat(filepath.Join(home, "leak")); !os.IsNotExist(err) {
+		t.Fatal("sandbox allowed external write")
+	}
+	testIsolatedClaudeSDKFallbackAndLocalFirst(t, ctx, home, projects, install)
+}
+
+func testIsolatedClaudeSDKFallbackAndLocalFirst(t *testing.T, ctx context.Context, home, projects string, install func(name, body string)) {
+	t.Helper()
+	now := time.Now().UTC().Truncate(time.Second)
+	src := Source{Profile: "p", Account: "claude-p", Client: "claude", Subscription: "claude"}
+	// Older CLI without get_usage gracefully falls back to local status.
+	install("claude", `
+read -r line
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{}}}'
+read -r line
+echo '{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"get_usage is not supported in this context"}}'
+`)
+	got := readClaudeWithSDK(ctx, src, claudeReadTarget{dir: t.TempDir(), projects: projects, now: now})
+	if got.Code != "relay_missing" || len(got.Samples) != 0 {
+		t.Fatalf("unsupported fallback: %+v", got)
+	}
+	// Fresh local /usage cache short-circuits before spawning claude.
+	install("claude", "exit 99\n")
+	const acctID = "00000000-0000-4000-8000-000000000001"
+	cache := `{"oauthAccount":{"accountUuid":"` + acctID + `","organizationUuid":"` + testOrganization + `"},"cachedUsageUtilization":{"fetchedAtMs":` + strconvInt64(now.Add(-time.Minute).UnixMilli()) + `,"accountUuid":"` + acctID + `","utilization":{"seven_day":{"utilization":42,"resets_at":"` + now.Add(48*time.Hour).Format(time.RFC3339) + `"}}}}`
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(cache), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got = readClaudeWithSDK(ctx, src, claudeReadTarget{dir: t.TempDir(), projects: projects, now: now})
+	if got.Code != "" || len(got.Samples) != 1 || got.Samples[0].Origin != "claude_usage_cache" || *got.Samples[0].Used != 42 {
+		t.Fatalf("local-first cache: %+v", got)
+	}
+	// Custom CLAUDE_CONFIG_DIR is forwarded explicitly to claude.
+	customDir := filepath.Join(home, "alt-claude")
+	customProjects := filepath.Join(customDir, "projects")
+	if err := os.MkdirAll(customProjects, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", customDir)
+	install("claude", `
+[ "${CLAUDE_CONFIG_DIR:-}" = "`+customDir+`" ]
+read -r line
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{"stored_login_organization_uuid":"0A1B2C3D-0000-4000-8000-00000000000A"}}}'
+read -r line
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":19,"resets_at":"%s"}}}}}\n' "`+now.Add(48*time.Hour).Format(time.RFC3339)+`"
+`)
+	got = readClaudeWithSDK(ctx, src, claudeReadTarget{dir: t.TempDir(), projects: customProjects, now: now})
+	if got.Code != "" || len(got.Samples) != 1 || got.Samples[0].Origin != claudeSDKOrigin || *got.Samples[0].Used != 19 {
+		t.Fatalf("custom config dir sdk: %+v", got)
+	}
 }

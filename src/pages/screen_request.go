@@ -10,25 +10,32 @@ import (
 func Request(v Selection, now time.Time) index.Request {
 	if v.Page == "economics" {
 		// It shows every subscription, whichever one is picked.
-		return index.Request{Command: "economics", Inferred: true, Cycle: v.Cycle, Desktop: true, Now: now}
+		return index.Request{Command: "economics", Inferred: true, BillingCycle: v.BillingCycle, Desktop: true, Now: now}
+	}
+	if v.Period == periodQuota && v.ranged() {
+		if v.CycleGroup == "" {
+			return index.Request{Command: "windows", Desktop: true, Now: now}
+		}
+		return index.Request{CycleGroup: v.CycleGroup, CycleBack: v.Back, Group: "model",
+			Command: selectionCommand(v.Page), Speeds: v.View == viewSpeed, Desktop: true, Now: now}
 	}
 	from, until := selectionTimeRange(v, now)
 	cmd := selectionCommand(v.Page)
-	f := index.Filter{
-		From: &from, Until: &until, Subscription: v.Subscription,
-		Inferred: v.Subscription != "", // also what only the client points to
-	}
+	f := v.planFilter()
 	if cmd == "models" {
 		until = until.Truncate(time.Millisecond)
 		f.Group = "model"
 	}
-	if pnIsOverview(v.Page) && v.Subscription != "" {
-		f.Group = "model" // the models of one subscription come with its totals
+	if pnIsOverview(v.Page) && f.Subscription != "" {
+		f.Group = "model" // Only a single subscription includes its model table.
 	}
+	f.From, f.Until = &from, &until
+
 	return index.Request{
 		Speeds:        v.View == viewSpeed,
 		BillingPeriod: v.Period == periodMonth && (cmd == "" || cmd == "models"),
-		Cycle:         v.Back,
+		BillingCycle:  v.Back,
+		TodayChart:    v.todayChart(),
 		Command:       cmd, Filter: f, Desktop: true, Now: now,
 	}
 }
@@ -46,4 +53,19 @@ func selectionCommand(page string) string {
 		return "discover"
 	}
 	return page
+}
+
+func (v Selection) planFilter() index.Filter {
+	brands := v.Subscription.With()
+	f := index.Filter{
+		Subscription: brands.One(),
+		Inferred:     v.Subscription.Any(), // also what only the client points to
+	}
+	if brands.Count() > 1 {
+		f.Subscriptions = string(brands)
+	}
+	if v.ranged() && v.Account != "" {
+		f.PickAccount(f.Subscription, v.Account)
+	}
+	return f
 }

@@ -13,9 +13,15 @@ import (
 	"github.com/jinhuang712/tokenbit/src/meter"
 )
 
-// resolveCopiesSQL is for a part of the changed requests.
+// resolveCopiesSQL is for a part of the changed requests. Copies of an answer of
+// Claude Code that name different routes leave its route and its plan open. The
+// copies without usage have a say in that as well. The other tools name the same
+// answer by a connection of their own, and the replays of Codex go by the first.
 const resolveCopiesSQL = `
- WITH evidence AS MATERIALIZED (
+ WITH rerouted AS MATERIALIZED (
+ SELECT id FROM facts WHERE client='claude' AND id IN (SELECT id FROM changed WHERE id>?1 AND id<=?2)
+ GROUP BY id HAVING min(provider)!=max(provider) OR min(connection)!=max(connection)
+ ), evidence AS MATERIALIZED (
  SELECT id,
   CASE WHEN min(profile)=max(profile) THEN min(profile) ELSE 'multiple' END AS scope,
   CASE WHEN min(creator)=max(creator) THEN min(creator) ELSE 'multiple' END AS author,
@@ -27,15 +33,19 @@ const resolveCopiesSQL = `
   max(request_account!='' AND binding='conflicting_bindings') AS direct_conflict,
   count(DISTINCT subscription||'|'||kind) FILTER(WHERE request_account!='' AND binding='local_binding') AS plans,
   max(subscription) FILTER(WHERE request_account!='' AND binding='local_binding') AS direct_plan,
-  max(kind) FILTER(WHERE request_account!='' AND binding='local_binding') AS direct_kind
- FROM facts WHERE id IN (SELECT id FROM changed WHERE id>? AND id<=?) AND measured GROUP BY id HAVING count(*)>1
+  max(kind) FILTER(WHERE request_account!='' AND binding='local_binding') AS direct_kind,
+  id IN (SELECT id FROM rerouted) AS rerouted
+ FROM facts WHERE id IN (SELECT id FROM changed WHERE id>?1 AND id<=?2) AND (measured OR id IN (SELECT id FROM rerouted))
+ GROUP BY id HAVING count(*)>1
  ), decision AS (
  SELECT *,disputed OR direct_count>1 AS conflict,
-  disputed OR direct_count>1 OR CASE WHEN direct_count=1 THEN direct_conflict OR plans>1 ELSE ambiguous OR inconsistent_plan END AS plan_conflict
+  rerouted OR disputed OR direct_count>1 OR CASE WHEN direct_count=1 THEN direct_conflict OR plans>1 ELSE ambiguous OR inconsistent_plan END AS plan_conflict
  FROM evidence
  )
  UPDATE ledger AS l SET
  profile=d.scope,creator=d.author,
+ provider=CASE WHEN d.rerouted THEN 'unknown' ELSE l.provider END,
+ connection=CASE WHEN d.rerouted THEN 'conflicting' ELSE l.connection END,
  request_account=CASE WHEN d.conflict THEN '' ELSE d.direct_id END,
  account=CASE WHEN d.conflict THEN 'unknown' WHEN d.direct_count=1 THEN d.direct_id WHEN d.ambiguous THEN 'unknown' ELSE l.account END,
  account_basis=CASE WHEN d.conflict THEN 'conflicting_request_accounts' WHEN d.direct_count=1 THEN 'request_account'
@@ -46,7 +56,8 @@ const resolveCopiesSQL = `
   CASE WHEN d.plans=1 THEN 'local_binding' ELSE 'no_billing_evidence' END ELSE l.binding END
  FROM decision d WHERE l.id=d.id
  RETURNING id,CASE WHEN client='codex' AND id GLOB 'r:*' THEN
- (SELECT min(f.stamp)<>max(f.stamp) FROM facts f WHERE f.id=ledger.id AND f.measured) ELSE 0 END`
+ (SELECT min(f.stamp)<>max(f.stamp) FROM facts f WHERE f.id=ledger.id AND f.measured) ELSE 0 END,
+ connection='conflicting'`
 
 const importV2SQL = `
  INSERT INTO streams SELECT * FROM old.streams;
@@ -100,7 +111,7 @@ func (s *Store) importV2() error {
 	if _, err = tx.ExecContext(ctx, importV2SQL); err != nil {
 		return err
 	}
-	if err = projectLedger(context.Background(), tx, nil); err != nil {
+	if _, err = projectLedger(context.Background(), tx, nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -109,40 +120,40 @@ func (s *Store) importV2() error {
 // Copies with the same stable request ID contribute one measurement. Prefer
 // direct account evidence independently of the winning measurement. Never let
 // lexical filename order decide between incompatible manual assignments.
-func resolveCopies(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) error {
-	replays, err := findReplayedResponses(ctx, tx, prefs, part)
+func resolveCopies(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) (rerouted bool, err error) {
+	replays, rerouted, err := findReplayedResponses(ctx, tx, prefs, part)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, id := range replays {
 		if err := alignResponse(ctx, tx, id, *prefs); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return rerouted, nil
 }
 
-func findReplayedResponses(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) ([]string, error) {
+func findReplayedResponses(ctx context.Context, tx *sql.Tx, prefs *meter.Preferences, part ledgerPart) (replays []string, rerouted bool, err error) {
 	rows, err := tx.QueryContext(ctx, resolveCopiesSQL, part.after, part.until)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	var replays []string
 	for rows.Next() {
 		var id string
-		var differentTimes bool
-		if err := rows.Scan(&id, &differentTimes); err != nil {
-			return nil, err
+		var differentTimes, conflict bool
+		if err := rows.Scan(&id, &differentTimes, &conflict); err != nil {
+			return nil, false, err
 		}
+		rerouted = rerouted || conflict
 		if prefs != nil && differentTimes {
 			replays = append(replays, id)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return replays, rows.Close()
+	return replays, rerouted, rows.Close()
 }
 
 // A replay can improve cache evidence without moving the request to a

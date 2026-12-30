@@ -1,0 +1,26 @@
+{
+  "protocol": 1,
+  "id": "__ID__",
+  "version": "0.1.0",
+  "name": { "en": "__ID__" },
+  "description": { "en": "Reads the usage that __ID__ writes to its log." },
+  "entrypoint": ["bin/adapter"],
+  "capabilities": ["discover", "usage", "quota.active"],
+  "usage_modes": ["incremental"],
+  "clients": [{ "id": "app", "name": { "en": "__ID__" }, "color": "teal" }],
+  "providers": [{ "id": "api", "name": { "en": "__ID__ API" } }],
+  "subscriptions": [
+    {
+      "id": "plan",
+      "name": { "en": "__ID__ Plan" },
+      "color": "teal",
+      "quota_client": "app",
+      "quota_way": { "en": "API key in __ENV__" },
+      "quota_tip": { "en": "Asks the service of __ID__ for the quota" }
+    }
+  ],
+  "candidates": [{ "client": "app", "subscription": "plan" }],
+  "read_scopes": [{ "root": "home", "relative": ".__ID__" }],
+  "env_allow": ["__ENV__"],
+  "network": { "hosts": ["api.example.com"], "only_for": ["quota.active"] }
+}

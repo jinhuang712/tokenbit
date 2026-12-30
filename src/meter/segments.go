@@ -200,7 +200,7 @@ func (s *quotaSegments) attachFirstAfterReset(sample Sample) {
 	current := &s.current
 	next := fixedReset(sample)
 	maxWindow := time.Duration(sample.Minutes+1) * time.Minute
-	// A later cycle may have passed wholly unobserved after the reset.
+	// A later window may have passed wholly unobserved after the reset.
 	// Use the nominal duration only to reject an old anchor.
 	if !next.IsZero() && next.Sub(current.Start) > maxWindow {
 		s.close(current.Start)

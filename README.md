@@ -17,37 +17,47 @@
 |:---:|:---:|:---:|:---:|
 | no cgo, no browser inside | of memory in the menu bar | of one core while your tools rest | to download |
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/tour-en.gif" alt="A tour of the window: the overview, the models, their speed, the billing cycles, the report, the settings and the page of one plan" width="900"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-en.png"><img src="docs/pictures/tour-en.gif" alt="A tour of the window: the overview, the models, their speed, the plan value, the report, the settings and the page of one plan" width="900"></picture>
 
 </div>
 
-Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and puts them in one window: the quota that is left, the tokens, what they would cost at API prices, and how fast each model writes. It never writes to the tools, and it needs no account of its own. Your coding agent can read the same figures, so you can also [just ask it](#ask-your-agent).
+Claude Code, Codex, Antigravity, Gemini CLI and OpenCode already write down what they use on your computer. Tokenbit reads those logs and works out the rest: the quota that is left and when it runs out at your pace, the tokens, what they would cost at API prices, and how fast each model writes.
 
-## Light, and up to date
+It is one small program with two sides: a window and a menu bar for you, and a command for [your coding agent](#ask-your-agent). It never writes to the tools, and it needs no account of its own.
+
+## What it takes, measured
 
 Tokenbit is written in **pure Go**, without cgo. [MyGo](https://github.com/egoist/mygo) draws the interface itself, so there is no browser inside.
 
-| | |
+| It takes | |
 |---|---|
 | Download | 14 MB for a Mac, 8 MB for Windows |
+| Installed | 42 MB on a Mac, for Apple silicon and Intel in one app |
 | Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
 | Processor | less than 1% of one core on a Mac while your tools rest |
+| Processes | one; a quota check may start the command of its tool for a moment |
+| Disk | about 3.3 MB for every 1,000 requests that it knows |
+
+Memory and processor are measured again before every release, on a clean Mac and a clean Windows computer with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
+
+**Under a heavy load** it stays small, too. On a Mac with 270,000 requests in the index and several agents at work, every sample with the window open stayed below 10% of one core and 200 MB of memory. While nothing of the window shows, Tokenbit refreshes itself less often.
+
+| It is up to date | |
+|---|---|
 | Tokens and value | seconds after the tool writes its log |
 | Quota | about every four minutes with its check on, and every minute when less than 10% is left or the reset is near |
-| Quota of Claude | within half a minute after Claude Code tells it, which it does only while you use it |
-
-Measured with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
+| Quota of Claude | within half a minute after Claude Code tells it; on a Mac, Tokenbit asks Claude Code itself when no fresh reading is there |
+| Answer to your agent | a quota in less than half a second while Tokenbit runs; it answers while the app is closed, too |
 
 ## What it shows
 
 | Page | What it tells |
 |---|---|
-| **Overview** | what is left of each quota, what the day used, and a year of activity |
-| **Models** | tokens, value, cache hits and output of each model, day by day |
-| **Speed** | tokens per second of each model, from the times in the logs |
-| **Billing cycles** | what a plan would be worth at API prices, and how much of it you used |
+| **Overview** | usage and trends for the selected dates, a year of activity, and remaining quotas |
+| **Models** | tokens, value, cache hits and output of each model, day by day, and how many tokens it writes per second |
+| **Plan value** | what a plan would be worth at API prices, and how much of it you used |
 | **Report** | this week beside the same part of the week before |
-| **One plan** | its quota, its value and its models on one page |
+| **One plan** | remaining quota and pace by window, hourly usage and models for this or the previous quota cycle, and billing estimates |
 
 The window keeps up while you work: new figures roll in within seconds, and what did not change stays still. A quota turns amber when your pace would empty it before it resets, and Tokenbit can send a notification.
 
@@ -78,7 +88,7 @@ Run the installer from the [releases](https://github.com/jinhuang712/tokenbit/re
 | Tool | Usage | Quota |
 |---|---|---|
 | Codex | session logs | session logs, or a check with your Codex login (macOS) |
-| Claude Code | session logs | readings of your status line ([how](GUIDE.md#claude-code)) |
+| Claude Code | session logs | what Claude Code saved or tells its status line, or a check with its own command (macOS) ([how](GUIDE.md#claude-code)) |
 | Antigravity | conversations of the app and the CLI | a check with your CLI login (macOS) |
 | OpenCode | its database | a check with your OpenCode Go key |
 | Gemini CLI | session logs | none |

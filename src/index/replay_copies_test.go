@@ -43,7 +43,7 @@ func TestCodexReplayAcrossFiles(t *testing.T) {
 			t.Fatalf("merged %+v", merged)
 		}
 		if r := read(t, db, Filter{From: &at}); r.Totals.Count != 0 {
-			t.Fatalf("moved to later cycle %+v", r.Totals)
+			t.Fatalf("moved to later range %+v", r.Totals)
 		}
 		r, err := db.Query(t.Context(), Request{Command: "overview", Desktop: true, Now: instant.Add(2 * time.Hour)})
 		if err != nil {

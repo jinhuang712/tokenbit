@@ -1,0 +1,49 @@
+# The __ID__ adapter for Tokenbit
+
+A small program that tells Tokenbit about the usage of `__ID__`. It reads one JSON request from standard input, answers with one JSON object per line, and ends. Any language can do that. This one is Go and needs nothing but the standard library.
+
+As it stands it reads `~/.__ID__/usage.jsonl`, with lines like this one:
+
+```json
+{"id":"req-1","session":"s1","project":"/work/app","time":"2026-01-02T03:04:05Z","model":"model-1","input":1200,"output":80,"cache_read":1000}
+```
+
+Change `readLog` in `main.go` to read what your tool really writes, and `askService` to ask your service for the quota.
+
+## Build, check, add
+
+```sh
+go build -o bin/adapter .        # on Windows: go build -o bin/adapter.exe . (only an .exe runs)
+tokenbit adapter check .         # runs it offline and checks every answer
+tokenbit adapter add .           # copies this folder and pins its bytes; runs nothing
+tokenbit adapter enable __ID__   # from now on the app scans and reads it, offline
+```
+
+`add --link` pins this folder instead of a copy, if no other user can write to it. After each build, `add` and `enable` it again: Tokenbit refuses a program or a manifest that changed.
+
+Every run starts a copy of the program alone, whose bytes were checked just before, in an empty folder of its own. Put all that it needs into that one file: nothing else of this folder lies beside it.
+
+## The protocol
+
+The request names the operation in `op`: `discover`, `usage`, `quota.local` or `quota.active`. `read_scopes` has the paths of this computer for the scopes in `manifest.json`.
+
+| `op` | Lines of the answer | Last line |
+|---|---|---|
+| `discover` | `profile`, `connection`, `subscription_hint`, `quota_offer`, `watch_path` | `{"type":"done"}` |
+| `usage` | `usage`, `rejection`, `observation`, `gap` | `{"type":"done","mode":"incremental","next_cursor":{"offset":N},"complete":true}` |
+| `quota.local` | `observation` | `{"type":"done","status":"ok"}` |
+| `quota.active` | `observation` | `{"type":"done","status":"ok"}` |
+
+- An answer counts only with its last line and exit code 0. One wrong line makes Tokenbit refuse all of it.
+- `input_tokens` includes cache reads and writes, and `output_tokens` includes reasoning.
+- Give an event the same `id` every time. An event that comes again replaces itself. An `id` and a `session_ref` only have to be unique within their `client` and `profile`, so that numbers which begin at 1 in each profile are fine.
+- With more than `max_events`, say `"complete":false`. Tokenbit asks again with your `next_cursor`. Its `token` may hold letters, digits and `._~:=,;|+-`.
+- With `"mode":"snapshot"`, a complete answer takes the place of everything read before. Several answers of one snapshot carry the same `snapshot_id`. All answers of one reading have the same `mode`.
+- More than three answers in a row with nothing in them but `"complete":false` end the reading as `no_progress`.
+- Write paths, sessions and accounts as they are into `project_path`, `session_ref`, `account_ref` and `creator_ref`. Tokenbit keeps only a digest of them. Without an `account_ref`, whoever is signed in to each `profile` counts as an account of its own.
+- `connection`, `provider`, `version`, `pool`, `period` and `reset_type` take letters, digits and `._+-`. A `model` can also be `vendor/model` or `vendor/org/model`. What looks like a path is not kept.
+- `as_of` may be up to ten minutes ahead of the clock of this computer. A later reading in the answer to `usage` is left out, and shows as the gap `future_observation`.
+- An `observation` has a `kind`: `window`, `balance`, `budget` or `inventory`. Tokenbit shows each on its pages, in the menu bar and in `tokenbit windows`.
+- `quota.local` reads a quota from files, offline, with every scan. Name it in `capabilities` when your tool keeps one there. `quota.active` asks online, about every four minutes, and only while the owner has the switch of your subscription on. Any change to the adapter turns that switch off. So does another login: say who is signed in as `subject_ref` in the last line, of which Tokenbit keeps only a digest.
+- An online query reaches hosts, and no Unix socket of another program.
+- Variables of `env_allow` arrive with `quota.active` alone, which runs only after the owner turned that check on. `network.hosts` tells the owner whom you ask; nothing holds you to it, so name every host.

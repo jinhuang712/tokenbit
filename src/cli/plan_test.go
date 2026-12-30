@@ -23,10 +23,10 @@ func TestPlanCommand(t *testing.T) {
 		return strings.TrimSpace(out.String()), code
 	}
 	for _, step := range []struct{ line, want string }{
-		{"plan", `{"plans":{},"schema_version":3}`},
-		{"plan set --subscription opencode-go --plan go", `{"after":{"opencode-go":"go"},"before":{},"schema_version":3}`},
-		{"plan list --json", `{"plans":{"opencode-go":"go"},"schema_version":3}`},
-		{"plan set --plan go-plus --subscription opencode-go", `{"after":{"opencode-go":"go-plus"},"before":{"opencode-go":"go"},"schema_version":3}`},
+		{"plan", `{"plans":{},"schema_version":4}`},
+		{"plan set --subscription opencode-go --plan go", `{"after":{"opencode-go":"go"},"before":{},"schema_version":4}`},
+		{"plan list --json", `{"plans":{"opencode-go":"go"},"schema_version":4}`},
+		{"plan set --plan go-plus --subscription opencode-go", `{"after":{"opencode-go":"go-plus"},"before":{"opencode-go":"go"},"schema_version":4}`},
 	} {
 		if got, code := run(step.line); got != step.want || code != exitOK {
 			t.Errorf("%s: %s", step.line, got)

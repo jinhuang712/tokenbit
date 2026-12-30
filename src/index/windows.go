@@ -122,13 +122,15 @@ func (r *Report) buildForecastWindow(ctx context.Context, tx *sql.Tx, sel window
 	if w.Account == "" || !opts.desktop && r.Filter.Account != "" && r.Filter.Account != w.Account {
 		return meter.Window{}, false, nil
 	}
-	w.Key = claimKey(w.Sample, sel.boundary)
+	w.Key, w.CycleGroup = claimKey(w.Sample, sel.boundary), w.Group()
 	if err := isMuted(ctx, tx, &w, sel.boundary); err != nil {
 		return meter.Window{}, false, err
 	}
 	reason := applyAmbiguousWindow(&w, sel)
 	r.applyWindowAlerts(&w, reason)
-	return w, true, nil
+	var err error
+	w.CycleBegan, err = cycleBegan(ctx, tx, w.Sample, time.Time{})
+	return w, true, err
 }
 
 func applyAmbiguousWindow(w *meter.Window, sel windowSelection) string {
@@ -182,7 +184,9 @@ func sourceWindowStatus(src Source, windows []meter.Window) string {
 		reason = src.Status
 	}
 	for _, w := range windows {
-		if w.Client != src.Client || w.Profile != src.Profile {
+		// A quota that an adapter read with the login of this tool is not its own.
+		owner, _, _ := meter.ParseExtID(w.Subscription)
+		if w.Client != src.Client || w.Profile != src.Profile || owner != src.Adapter {
 			continue
 		}
 		if !w.Stale {

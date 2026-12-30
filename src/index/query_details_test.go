@@ -91,7 +91,7 @@ func TestModelsQueryHonorsConfiguredBillingPeriod(t *testing.T) {
 	if r.Filter.From == nil || !r.Filter.From.Equal(wantFrom) {
 		t.Fatalf("models billing period From = %v, want %v", r.Filter.From, wantFrom)
 	}
-	r, err = db.Query(t.Context(), Request{BillingPeriod: true, Cycle: 1, Now: now, Desktop: true})
+	r, err = db.Query(t.Context(), Request{BillingPeriod: true, BillingCycle: 1, Now: now, Desktop: true})
 	if err != nil {
 		t.Fatal(err)
 	}

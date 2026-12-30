@@ -5,6 +5,8 @@ package cli
 type settingDoc struct {
 	about, actions string
 	flags          map[string]string
+	forms          []string // of a command that takes more than flags
+	errors         []string // that only this command has
 }
 
 const (
@@ -22,6 +24,7 @@ var settingDocs = map[string]settingDoc{
 		actions: setActions,
 		flags: map[string]string{
 			"model":          "Exact model identifier as logged. Required by set and remove. Names are never matched by a part.",
+			"provider":       "The provider as in the routes of discover. set: the price serves only requests that it answered, and goes before one without a provider. remove: only the prices of this provider; without it, only those that name none. list shows it as provider.",
 			"input":          "set: price of uncached input. Required.",
 			"output":         "set: price of output, reasoning included. Required.",
 			"cache-read":     "set: price of cached input. Without it, requests with cache reads stay without an estimate.",
@@ -33,7 +36,7 @@ var settingDocs = map[string]settingDoc{
 		},
 	},
 	planCommand: {
-		about:   "The plan that a subscription is on, which no service reports. Only OpenCode Go publishes limits in USD, so only its plan is kept. economics --subscription opencode-go then values the quota by those limits.",
+		about:   "The plan that a subscription is on, which no service reports. Only OpenCode Go publishes limits in USD, so only its plan is kept. economics --subscription opencode-go then values the current billing cycle by those limits, or the quota month of the plan when there is an official monthly reading.",
 		actions: setActions,
 		flags: map[string]string{
 			"subscription": "Required by set and remove. Only opencode-go has plans.",
@@ -52,7 +55,7 @@ var settingDocs = map[string]settingDoc{
 		},
 	},
 	billingCommand: {
-		about:   "The day of the month on which a subscription is billed. Without one, a billing period is a calendar month.",
+		about:   "The day of the month on which a subscription is billed. Without one, a billing cycle is a calendar month.",
 		actions: setActions,
 		flags: map[string]string{
 			"subscription": "Required by set and remove. default is for every subscription without a day of its own.",
@@ -108,6 +111,44 @@ var settingDocs = map[string]settingDoc{
 			"name":   "Required by add and remove.",
 			"path":   "add: absolute path of an existing folder that no other source covers.",
 		},
+	},
+	adapterCommand: {
+		about: "Programs that read the usage of tools which Tokenbit does not know. Each speaks protocol 1: one JSON request on standard input, one JSON object per line back. " +
+			"add pins the bytes of its manifest and its program and runs nothing. enable lets the app scan (discover) and read (usage, quota.local) with it, offline, from then on; it never turns an online quota check (quota.active) on. " +
+			"Only the owner does, with the switch of the subscription in the desktop, for the adapter as it is: disabling, removing or changing it ends the check at once, and enabling it again does not bring the check back. Another login ends it as well, as account_changed. " +
+			"A program that changed is refused as digest_mismatch until it is added again. isolation says what this system enforces: macOS keeps a run from writing files, from having another app, launchd or a program behind a Unix socket act for it and, offline, from the network; " +
+			"on macOS and Linux its process group ends with it, which a child leaves by setsid; Windows ends all of its processes, and does not keep it from writing files or going online. " +
+			"read_scopes and network.hosts are declared by the adapter for the owner to judge. No system enforces them: an online quota check that the owner allowed can reach any host. Add only what the owner trusts.",
+		actions: "init|check|add|list|enable|disable|scan|doctor|remove",
+		forms: []string{
+			"tokenbit adapter init ID [--dir DIR]: a starter in Go that can be built as it is",
+			"tokenbit adapter check DIR: runs discover, the beginning of usage and quota.local offline, and says what breaks the protocol; exit code 1 when something does",
+			"tokenbit adapter add DIR [--link]: registers a copy, or the folder itself if no other user can write to it; one with the same ID gives way, and has to be enabled again",
+			"tokenbit adapter list",
+			"tokenbit adapter enable ID, tokenbit adapter disable ID",
+			"tokenbit adapter scan [--adapter ID]: looks right now and has the app do the same",
+			"tokenbit adapter doctor [ID]: digest, last scan and sync, last offline quota reading (local_quota), errors and cursors, without running anything",
+			"tokenbit adapter remove ID: also one whose entry is damaged; its usage, names and bindings stay",
+		},
+		flags: map[string]string{
+			"dir":     "init: the folder to write to (default: one named after the ID, here).",
+			"link":    "add: pin the folder where it is instead of a copy, for work on an adapter.",
+			"adapter": "scan: only this adapter.",
+		},
+		errors: []string{
+			"adapter_disabled", "unknown_adapter", "digest_mismatch", "invalid_manifest", "invalid_bundle", "adapter_binary_unavailable", "scaffold_failed",
+			"invalid_adapter_registry", "adapter_registry_busy", "adapter_registry_write_failed", "adapter_inbox_full",
+			"adapter_start_failed", "adapter_failed", "adapter_timeout", "adapter_output_limit", "invalid_protocol", "invalid_result", "invalid_cursor",
+		},
+	},
+	ingestCommand: {
+		about: "Hands usage over that no adapter has to fetch: the lines of a usage answer of protocol 1 on standard input, for an adapter that is enabled. Each line names its client, and its profile unless that is default. " +
+			"The last one is {\"type\":\"done\",\"mode\":\"incremental\",\"complete\":true}. One wrong line refuses all of them. Paths, sessions and accounts are kept as digests alone. The app takes it from the inbox as soon as it runs. It adds to what was handed over before, and a request with the same id replaces itself.",
+		forms: []string{"tokenbit ingest --adapter ID < usage.ndjson"},
+		flags: map[string]string{
+			"adapter": "The ID of an adapter that is enabled and has the capability usage. Required.",
+		},
+		errors: []string{"adapter_disabled", "unknown_adapter", "invalid_protocol", "invalid_result", "unsupported_operation", "adapter_output_limit", "adapter_inbox_full"},
 	},
 }
 

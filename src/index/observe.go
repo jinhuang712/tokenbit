@@ -21,12 +21,18 @@ type scanner struct {
 	status    Status
 	used      uses
 	failed    map[string]map[string]string
+	refused   map[string]stream // what a file was like when its batch was invalid
+	decode    decoder           // readChange, unless a test reads something else
 	hot       []file
+	subagents map[string][]file // of Claude Code, by the key of their parent
 	watchDirs []string
 	reload    bool
 	notify    func()
 	last      time.Time
 }
+
+// decoder reads what a file has gained since it was read before.
+type decoder func(ctx context.Context, v file, prev stream, parents func(string) map[string]bool) (*change, error)
 
 func (a *scanner) scan(roots []Root) []file {
 	a.reloadPreferences()
@@ -35,6 +41,7 @@ func (a *scanner) scan(roots []Root) []file {
 	a.status.ProfilesError = err != nil
 	a.status.Sources = nil
 	a.hot = nil
+	a.subagents = map[string][]file{}
 	a.watchDirs = nil
 	a.failed = map[string]map[string]string{}
 	seen := map[string]bool{}
@@ -99,26 +106,38 @@ func (a *scanner) registerProfileFiles(root profileRoot, s *Source, files []file
 	}
 	for _, f := range files {
 		seen[f.key] = true
+		if f.parent != nil {
+			a.subagents[f.parent.key] = append(a.subagents[f.parent.key], f)
+		}
 	}
 	n := min(len(files), 6)
 	a.hot = append(a.hot, files[:n]...)
 	s.Pending = len(files)
-	if root.Client != "claude-desktop" {
+	if root.Client != "claude-desktop" && meter.BuiltInClient(root.Client) {
 		a.watchDirs = append(a.watchDirs, root.Path)
 		a.watchDirs = append(a.watchDirs, sourceDirs(root.Root)...)
 	}
 	return files[n:]
 }
 
+// countMissingStreams counts the logs that were read once and are gone. What an
+// adapter reads is no file that this scan could see.
 func (a *scanner) countMissingStreams(seen map[string]bool) {
 	for key, st := range a.states {
-		if seen[key] {
+		if seen[key] || meter.ValidExtClient(st.Client) {
 			continue
 		}
-		for i, s := range a.status.Sources {
-			if s.Status != "disabled" && (s.Profile == st.Profile || st.Profile == "" && s.Client == st.Client && !s.ExtraProfile) {
-				a.status.Sources[i].Missing++
-			}
+		a.markMissingStream(st)
+	}
+}
+
+func (a *scanner) markMissingStream(st stream) {
+	for i, s := range a.status.Sources {
+		if s.Status == "disabled" {
+			continue
+		}
+		if s.Profile == st.Profile || st.Profile == "" && s.Client == st.Client && !s.ExtraProfile {
+			a.status.Sources[i].Missing++
 		}
 	}
 }
@@ -131,8 +150,18 @@ func (a *scanner) update(ctx context.Context, files []file, full bool) error {
 	return a.runUpdate(ctx, files, mode)
 }
 
+// sortRecentFiles leaves the subagents of Claude Code for last, since they
+// start with the route of their parent.
 func sortRecentFiles(files []file) {
-	slices.SortStableFunc(files, func(a, b file) int { return cmp.Compare(b.modified, a.modified) })
+	slices.SortStableFunc(files, func(a, b file) int {
+		if a.subagent != b.subagent {
+			if b.subagent {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.modified, a.modified)
+	})
 }
 
 type observer struct {

@@ -1,0 +1,29 @@
+{
+  "protocol": 1,
+  "id": "synth",
+  "version": "1.2.0",
+  "name": { "en": "Synth", "zh": "合成" },
+  "entrypoint": ["bin/adapter"],
+  "capabilities": ["discover", "usage", "quota.local", "quota.active"],
+  "usage_modes": ["incremental", "snapshot"],
+  "clients": [
+    { "id": "ide", "name": { "en": "Synth IDE" }, "color": "teal" },
+    { "id": "cli", "name": { "en": "Synth CLI" }, "color": "plum" }
+  ],
+  "providers": [
+    { "id": "alpha", "name": { "en": "Alpha" } },
+    { "id": "beta", "name": { "en": "Beta" } }
+  ],
+  "subscriptions": [
+    { "id": "pro", "name": { "en": "Synth Pro" }, "color": "teal", "quota_client": "ide" },
+    { "id": "team", "name": { "en": "Synth Team" }, "color": "plum" }
+  ],
+  "candidates": [
+    { "client": "ide", "subscription": "pro" },
+    { "client": "cli", "connection": "team", "subscription": "team" },
+    { "builtin_client": "opencode", "connection": "synth", "subscription": "pro" }
+  ],
+  "read_scopes": [{ "root": "home", "relative": ".synth" }],
+  "env_allow": ["SYNTH_API_KEY"],
+  "network": { "hosts": ["api.example.com"], "only_for": ["quota.active"] }
+}

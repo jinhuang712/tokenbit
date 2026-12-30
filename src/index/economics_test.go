@@ -1,6 +1,7 @@
 package index
 
 import (
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -114,15 +115,23 @@ func TestBudgetShortMonthAndHistoricalIsolation(t *testing.T) {
 	if err := db.commit(t.Context(), nil, Status{}, p, true); err != nil {
 		t.Fatal(err)
 	}
-	q := Request{Command: "economics", Now: now, Cycle: 1, Filter: Filter{Account: "personal", Subscription: "chatgpt"}}
+	q := Request{Command: "economics", Now: now, BillingCycle: 1, Account: "personal", Subscription: "chatgpt"}
 	r, err := db.Query(t.Context(), q)
 	if err != nil || r.Filter.From.Day() != 29 || r.Filter.Until.Day() != 31 || r.Economics.Day != 31 || r.Economics.PaidUSD != nil || len(r.Windows) != 0 {
-		t.Fatalf("cycle %+v %v", r.Filter, err)
+		t.Fatalf("billing cycle %+v %v", r.Filter, err)
 	}
-	q.Cycle = 2
+	q.BillingCycle = 2
 	r, err = db.Query(t.Context(), q)
 	if err != nil || r.Filter.From.Day() != 31 || r.Filter.Until.Day() != 29 {
 		t.Fatal(r.Filter, err)
+	}
+	q.BillingCycle = MaxBillingCycleOffset
+	if r, err = db.Query(t.Context(), q); err != nil || r.Filter.From.Year() != 2018 {
+		t.Fatal(r.Filter, err)
+	}
+	q.BillingCycle++
+	if _, err = db.Query(t.Context(), q); !errors.Is(err, ErrFilter) {
+		t.Fatal("too far back:", err)
 	}
 }
 

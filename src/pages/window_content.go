@@ -29,26 +29,83 @@ func Narrowest(system string) int {
 	return leastWidth
 }
 
+// Window holds the reactive state and callbacks that fill the main window.
+type Window struct {
+	View    *ui.Signal[*Screen]
+	Failure *ui.Signal[string]
+	Choose  func(Selection)
+	Silence func(string)
+	Order   *AccountOrder
+	Over    []func()
+}
+
+type windowFrame struct {
+	view  *Screen
+	order *accountOrderState
+}
+
 // Content fills the window: the page, or the wait for its first figures, and
-// under it what went wrong.
-func Content(view *ui.Signal[*Screen], failure *ui.Signal[string], choose func(Selection), silence func(string)) {
+// under it what went wrong. What over draws lies on the page, clear of that, and
+// stays as new figures make the page anew.
+func Content(view *ui.Signal[*Screen], failure *ui.Signal[string], choose func(Selection), silence func(string), over ...func()) {
+	ContentWindow(Window{View: view, Failure: failure, Choose: choose, Silence: silence, Over: over})
+}
+
+// ContentWindow is Content with the accounts in the user's order. They can be
+// dragged into another one on the overview.
+func ContentWindow(w Window) {
+	live := windowFrameReader(w.View, w.Order)
+	var lastView *Screen
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pnBase)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			ui.Dynamic(func() {
-				if v := view.Get(); v != nil {
-					panel(v, choose, silence)
-				} else {
-					renderWait(failure.Get())
-				}
+			b := newAccountBoard(w.Order)
+			showHeld(b, live, func(now windowFrame) {
+				drawWindowBody(w, b, now, lastView)
+				lastView = now.view
 			})
+			for _, draw := range w.Over {
+				draw()
+			}
 		})
-		ui.Dynamic(func() { renderTrouble(failure.Get()) })
+		ui.Dynamic(func() { renderTrouble(w.Failure.Get()) })
 	})
+}
+
+// windowFrameReader follows the overview's order while leaving other pages and
+// an open time panel untouched.
+func windowFrameReader(view *ui.Signal[*Screen], order *AccountOrder) func() windowFrame {
+	var last *accountOrderState
+	return func() windowFrame {
+		v := view.Get()
+		if v == nil || order == nil || !pnIsOverview(v.Select.Page) {
+			last = nil
+			return windowFrame{view: v}
+		}
+		if !pnTime.shown.Get() || last == nil {
+			last = order.snapshot()
+		}
+		return windowFrame{v, last}
+	}
+}
+
+func drawWindowBody(w Window, b *accountBoard, now windowFrame, prev *Screen) {
+	b.show(now.order)
+	if now.view == nil {
+		renderWait(w.Failure.Get())
+		return
+	}
+	v := now.view
+	if v == prev && pnSide.window == ui.Current() {
+		same := *v
+		same.Refreshing, same.Refresh = pnSide.refreshing, pnSide.ask
+		v = &same
+	}
+	panelOf(v, w.Choose, w.Silence, b)
 }
 
 // renderWait fills the window until there are figures. It moves the window too.
 func renderWait(trouble string) {
-	ui.Column().DragWindow().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(Band), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+	pnHandle(ui.Column()).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(Band), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		if trouble == "" {
 			ui.Row().Style(s.Align(s.Center), s.Gap(troublePad)).Children(func() {
 				pnMarkWaking()

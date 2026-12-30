@@ -166,7 +166,7 @@ func codexLogDeferUntil(latest map[string]meter.WindowAgreement, resets []meter.
 
 func codexLogWindowExpiry(log meter.WindowAgreement, resets []meter.Reset, now time.Time) (time.Time, bool) {
 	a := log.First
-	if log.Conflicted() || a.AsOf.Before(latestReset(resets, a, now)) || !a.Fresh(now) || !a.Fixed || a.Reset.IsZero() {
+	if log.Conflicted() || a.AsOf.Before(a.LatestReset(resets, now).At) || !a.Fresh(now) || !a.Fixed || a.Reset.IsZero() {
 		return time.Time{}, false
 	}
 	expiry := a.AsOf.Add(meter.WindowTTL)

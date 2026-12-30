@@ -11,8 +11,9 @@ import (
 // timeRange is the stretch of time that the figures of a page are for. Its
 // zero value is today.
 type timeRange struct {
-	Period string // "", "yesterday", "7d" or another count of days, "month" for a billing period, or periodCustom
-	Back   int    // billing periods before this one
+	Period     string // "", "yesterday", "7d" or another count of days, "month" for a billing period, or periodCustom
+	Back       int    // billing periods or observed quota cycles back
+	CycleGroup string // stable window series, independent of its next reset
 	// The bounds of a custom range as unix times. One below zero counts back
 	// from now, and an end of zero is now.
 	From, Until int64
@@ -21,6 +22,7 @@ type timeRange struct {
 const (
 	periodYesterday = "yesterday"
 	periodMonth     = "month"
+	periodQuota     = "quota"
 	periodCustom    = "custom"
 
 	secondsPerHour = 3600
@@ -52,18 +54,23 @@ func (r timeRange) at(now time.Time) span {
 	day := index.Midnight(now)
 	switch r.Period {
 	case periodYesterday:
-		return span{day.AddDate(0, 0, -1), day}
+		return span{index.MidnightAfter(day, -1), day}
 	case periodMonth:
-		return span{day.AddDate(0, 0, 1-day.Day()), now}
+		return span{index.MidnightAfter(day, 1-day.Day()), now}
 	case periodCustom:
 		return span{momentAt(r.From, now), momentAt(r.Until, now)}
 	}
-	return span{day.AddDate(0, 0, 1-r.days()), now}
+	return span{index.MidnightAfter(day, 1-r.days()), now}
 }
 
+// momentAt is an end of a custom range. All but now itself are whole seconds,
+// since a part of the range that is picked later keeps no less than that.
 func momentAt(at int64, now time.Time) time.Time {
-	if at <= 0 {
-		return now.Add(time.Duration(at) * time.Second)
+	switch {
+	case at == 0:
+		return now
+	case at < 0:
+		return now.Truncate(time.Second).Add(time.Duration(at) * time.Second)
 	}
 	return time.Unix(at, 0).In(now.Location())
 }
@@ -73,7 +80,7 @@ func (r timeRange) running() bool {
 	switch r.Period {
 	case periodYesterday:
 		return false
-	case periodMonth:
+	case periodMonth, periodQuota:
 		return r.Back == 0
 	case periodCustom:
 		return r.Until == 0
@@ -81,9 +88,12 @@ func (r timeRange) running() bool {
 	return true
 }
 
-// framed reports a range that stands on its own among the days of a chart,
-// unlike the usual ones that end today.
-func (r timeRange) framed() bool { return r.Period == periodCustom || !r.running() }
+// todayChart reports a range whose charts go back into yesterday on its first
+// day: today, and a billing cycle that has just begun. A custom range keeps to
+// the ends that the reader gave it, also where one is midnight.
+func (r timeRange) todayChart() bool {
+	return r.running() && r.Period != periodCustom && r.Period != periodQuota
+}
 
 // custom is a range between two times. An end that is not over yet is now.
 func (s span) custom(now time.Time) timeRange {
@@ -110,13 +120,13 @@ func (r timeRange) step(s span, by int, now time.Time) timeRange {
 		return r
 	}
 	if !s.whole(now) {
-		length := s.until.Sub(s.from)
+		length := max(s.until.Sub(s.from).Truncate(time.Second), time.Second)
 		from := s.from.Add(time.Duration(by) * length)
 		return span{from, from.Add(length)}.custom(now)
 	}
 	n := daysBetween(s.from, s.lastDay()) + 1
-	from := s.from.AddDate(0, 0, by*n)
-	next := span{from, from.AddDate(0, 0, n)}
+	from := index.MidnightAfter(s.from, by*n)
+	next := span{from, index.MidnightAfter(from, n)}
 	if by > 0 && next.lastDay().Equal(index.Midnight(now)) {
 		return lastDays(n)
 	}
@@ -150,13 +160,19 @@ func (s span) day(end rangeEnd) time.Time {
 // clock is the time of an end in minutes of its day, up to 24:00 for the end.
 func (s span) clock(end rangeEnd) int {
 	at := s.moment(end)
-	if minutes := at.Hour()*minutesPerHour + at.Minute(); minutes > 0 || end == rangeFrom {
-		return minutes
+	if !at.Equal(index.Midnight(at)) {
+		return at.Hour()*minutesPerHour + at.Minute()
+	}
+	if end == rangeFrom {
+		return 0
 	}
 	return minutesPerDay
 }
 
 func clockOn(day time.Time, minutes int) time.Time {
+	if minutes%minutesPerDay == 0 {
+		return index.MidnightAfter(day, minutes/minutesPerDay)
+	}
 	return time.Date(day.Year(), day.Month(), day.Day(), 0, minutes, 0, 0, day.Location())
 }
 
@@ -179,7 +195,7 @@ func (r timeRange) setClock(s span, end rangeEnd, at, now time.Time) timeRange {
 	if r.Period == periodCustom {
 		out = r // an end that counts back from now goes on doing so
 	}
-	whole := span{index.Midnight(at), index.Midnight(at).AddDate(0, 0, 1)}
+	whole := span{index.Midnight(at), index.MidnightAfter(at, 1)}
 	if end == rangeFrom {
 		if !at.Before(now) {
 			at = whole.from
@@ -203,7 +219,7 @@ func (r timeRange) setBack(s span, end rangeEnd, seconds int64, now time.Time) (
 	if r.Period == periodCustom {
 		out = r
 	}
-	at := now.Add(-time.Duration(seconds) * time.Second)
+	at := momentAt(-seconds, now)
 	if end == rangeFrom {
 		out.From = -seconds
 		return out, seconds > 0 && at.Before(s.until)
@@ -253,16 +269,49 @@ func (r timeRange) text(s span, now time.Time) (from, until string) {
 	case r.Period == periodCustom && r.From < 0:
 		from = backText(-r.From)
 	case s.clock(rangeFrom) != 0:
-		from += s.from.Format(" 15:04")
+		from += clockAfter() + s.from.Format("15:04")
 	}
 	switch {
 	case r.Period == periodCustom && r.Until < 0:
 		until = backText(-r.Until)
 	case r.running():
 	case s.clock(rangeUntil) == minutesPerDay:
-		until = dateText(s.lastDay(), now)
+		if until = dateText(s.lastDay(), now); s.clock(rangeFrom) != 0 {
+			until += clockAfter() + "24:00" // without it, a part of a day would seem to end before it begins
+		}
 	default:
-		until = dateText(s.until, now) + s.until.Format(" 15:04")
+		until = dateText(s.until, now) + clockAfter() + s.until.Format("15:04")
 	}
 	return from, until
+}
+
+// clockAfter stands between a day and a time in it.
+func clockAfter() string { return Say(" ", ", ") }
+
+// name is the range in words: a day, a part of one, or what lies between two
+// ends.
+func (r timeRange) name(s span, now time.Time) string {
+	if !r.running() && s.day(rangeFrom).Equal(s.lastDay()) {
+		if s.clock(rangeFrom) == 0 && s.clock(rangeUntil) == minutesPerDay {
+			return dateText(s.from, now)
+		}
+		return dateText(s.from, now) + clockAfter() + s.clocks()
+	}
+	from, until := r.text(s, now)
+	if r.running() {
+		until = Say("现在", "now")
+	}
+	return from + Say(" 至 ", " to ") + until
+}
+
+// clocks are the times of a span within one day.
+func (s span) clocks() string {
+	from, until := s.from.Format("15:04"), s.until.Format("15:04")
+	if s.clock(rangeUntil) == minutesPerDay {
+		until = "24:00"
+	}
+	if from == until { // less than a minute, or the hour that comes again as the clock goes back
+		return from
+	}
+	return from + "–" + until
 }

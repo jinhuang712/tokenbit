@@ -18,16 +18,37 @@ import (
 // Turning it on is the owner's grant: it covers the logins that the tools use
 // now, and nothing else is ever queried.
 type QuotaSwitch struct {
-	Sub     string
-	signs   []string       // why it is listed
-	On      []quota.State  // what is queried now
-	offer   []quota.Source // what turning it on would query
-	blocked string         // why there is nothing to turn on
+	Sub      string
+	signs    []string               // why it is listed
+	On       []quota.State          // what is queried now
+	offer    []quota.Source         // what turning it on would query
+	blocked  string                 // why there is nothing to turn on
+	broken   bool                   // since its adapter is not the one that was added
+	stopped  string                 // why it went off without its owner
+	adapters []index.QuotaOfferView // what adapters bring, for any subscription
 }
 
 // Actions are what a press on the switch asks for: all of it off, or all that
 // can be on.
 func (q QuotaSwitch) Actions() []index.QuotaAction {
+	if len(q.On) > 0 {
+		return q.TurnOffActions()
+	}
+	return q.TurnOnActions()
+}
+
+// TurnOnActions are the actions that enable every offered check of this switch.
+func (q QuotaSwitch) TurnOnActions() []index.QuotaAction {
+	var out []index.QuotaAction
+	for _, source := range q.offer {
+		out = append(out, q.turnOn(source))
+	}
+	return out
+}
+
+// TurnOffActions are the actions that disable every check of this subscription,
+// including offers that were just turned on before the page redrew.
+func (q QuotaSwitch) TurnOffActions() []index.QuotaAction {
 	var out []index.QuotaAction
 	if len(q.On) > 0 {
 		for _, state := range q.On {
@@ -36,9 +57,16 @@ func (q QuotaSwitch) Actions() []index.QuotaAction {
 		return out
 	}
 	for _, source := range q.offer {
-		out = append(out, index.QuotaAction{Source: source, Enable: true})
+		out = append(out, index.QuotaAction{Source: source})
 	}
 	return out
+}
+
+func (q QuotaSwitch) turnOn(source quota.Source) index.QuotaAction {
+	if i := slices.IndexFunc(q.adapters, func(o index.QuotaOfferView) bool { return o.Source() == source }); i >= 0 {
+		return q.adapters[i].TurnOn()
+	}
+	return index.QuotaAction{Source: source, Enable: true}
 }
 
 // QuotaSwitches has one for each subscription that was found. Finding one
@@ -46,41 +74,69 @@ func (q QuotaSwitch) Actions() []index.QuotaAction {
 func QuotaSwitches(v *Screen) []QuotaSwitch {
 	var out []QuotaSwitch
 	for _, found := range v.Found {
-		one := QuotaSwitch{Sub: found.Subscription, signs: found.Signs}
+		one := QuotaSwitch{Sub: found.Subscription, signs: found.Signs, adapters: v.QuotaOffers}
 		for _, state := range v.Quota {
 			if state.Enabled && state.Subscription == one.Sub {
 				one.On = append(one.On, state)
 			}
 		}
 		one.offer, one.blocked = quotaOffer(v, one.Sub)
+		_, code := adapterOffer(v, one.Sub)
+		one.broken = code == quota.AdapterChanged
+		one.stopped = stoppedText(v.Quota, one.Sub)
 		out = append(out, one)
 	}
 	return out
 }
 
-// quotaClients are the clients whose login can be asked for the quota.
-var quotaClients = map[string]string{"chatgpt": "codex", "claude": "claude", "google-ai-ultra": "antigravity-cli", "opencode-go": "opencode"}
-
-// quotaClient is the client that can be asked here, or why there is none.
-func quotaClient(sub string) (client, blocked string) {
-	client = quotaClients[sub]
-	if client == "" {
+// quotaClient is the client whose login can be asked here for the quota of a
+// subscription, or why there is none. What an adapter brings is for the adapter
+// to ask, and never for a built-in check.
+func quotaClient(c meter.Catalog, sub string) (client, blocked string) {
+	d, ok := c.Subscription(sub)
+	switch {
+	case !ok || !d.SupportsQuota || !meter.BuiltInClient(d.QuotaClient):
 		return "", Say("暂不支持查询", "Cannot be checked yet")
-	}
-	if runtime.GOOS != "darwin" && (client == "codex" || client == "antigravity-cli") {
+	case d.MacOnly && runtime.GOOS != "darwin":
 		return "", macOnly.String()
 	}
-	return client, ""
+	return d.QuotaClient, ""
+}
+
+// quotaBlocked is why none of the picked subscriptions can be asked for its
+// quota, or empty where one can, or none is picked.
+func quotaBlocked(v *Screen, picked Subs) string {
+	why := ""
+	for _, sub := range picked.List() {
+		blocked := neverRead(v, sub)
+		if blocked == "" {
+			return ""
+		}
+		why = cmp.Or(why, blocked)
+	}
+	return why
+}
+
+// neverRead says why no quota of a subscription can come, if none can.
+func neverRead(v *Screen, sub string) (blocked string) {
+	if external(sub) {
+		_, blocked = quotaOffer(v, sub)
+		return blocked
+	}
+	_, blocked = quotaClient(v.Catalog.OrBuiltin(), sub)
+	return blocked
 }
 
 // Unmet are the subscriptions that the owner could have checked and has not
 // met on the configuration page.
 func Unmet(r index.Report) []string {
 	var out []string
+	catalog := r.Catalog.OrBuiltin()
 	for _, found := range r.Found {
-		_, blocked := quotaClient(found.Subscription)
+		_, blocked := quotaClient(catalog, found.Subscription)
+		able := blocked == "" || offersCheck(r.QuotaOffers, found.Subscription)
 		on := slices.ContainsFunc(r.Quota, func(q quota.State) bool { return q.Enabled && q.Subscription == found.Subscription })
-		if !found.Seen && blocked == "" && !on {
+		if !found.Seen && able && !on {
 			out = append(out, found.Subscription)
 		}
 	}
@@ -90,7 +146,14 @@ func Unmet(r index.Report) []string {
 // quotaOffer collects what a subscription can be queried with, each account
 // once, or says why there is nothing.
 func quotaOffer(v *Screen, sub string) (offer []quota.Source, blocked string) {
-	client, blocked := quotaClient(sub)
+	if external(sub) {
+		offer, code := adapterOffer(v, sub)
+		if len(offer) == 0 {
+			blocked = adapterBlocked(sub, code)
+		}
+		return offer, blocked
+	}
+	client, blocked := quotaClient(v.Catalog.OrBuiltin(), sub)
 	if blocked != "" {
 		return nil, blocked
 	}
@@ -135,8 +198,10 @@ func profileSources(v *Screen, p index.Source, sub string) []quota.Source {
 		return nil // the login of an extra folder is not the one the tool uses
 	case p.Client == "antigravity-cli":
 		source.Account = quota.CurrentAgy
-	default:
+	case p.Client == "opencode":
 		return openCodeSources(source, p.OpenCodeLoginStore, v.GoKeys)
+	default:
+		return nil // nobody here knows how to ask it
 	}
 	return []quota.Source{source}
 }
@@ -152,7 +217,7 @@ func latestCodexAccount(v *Screen, profile string) string {
 		}
 	}
 	for _, w := range v.Windows {
-		if w.Client == "codex" && w.Profile == profile {
+		if w.Client == "codex" && w.Profile == profile && !external(w.Subscription) { // an adapter names logins its own way
 			see(w.Account, w.AsOf)
 		}
 	}
@@ -207,32 +272,26 @@ func GoKeys() []string {
 	return out
 }
 
-// quotaWay names what a query reads with.
+// quotaWay names what a query reads with. Only OpenCode has more than one way.
 func quotaWay(source quota.Source) string {
 	switch {
-	case source.Client == "codex":
-		return Say("Codex 当前账号", "Codex login")
-	case source.Client == "claude":
-		return Say("Claude Code 状态栏", "Claude Code status line")
-	case source.Client == "antigravity-cli":
-		return Say("Antigravity CLI 当前账号", "Antigravity CLI login")
-	case source.KeyEnv != "":
+	case source.Client == "opencode" && source.KeyEnv != "":
 		return Say("环境变量中的 Go 密钥", "Go key in the environment")
-	case source.Account == quota.OpenCodeActive:
+	case source.Client == "opencode" && source.Account == quota.OpenCodeActive:
 		return Say("当前 Go 密钥", "Current Go key")
 	}
-	return Say("OpenCode 保存的 Go 密钥", "Go key saved by OpenCode")
+	d, _ := pnCatalog().Subscription(source.Subscription)
+	if way := textOf(d.QuotaWay); way != "" {
+		return way
+	}
+	if source.Adapter != "" {
+		return Say("通过适配器查询", "Through its adapter")
+	}
+	return pnClientName(source.Client)
 }
 
 // quotaWayTip says what turning a query on means.
 func quotaWayTip(source quota.Source) string {
-	switch source.Client {
-	case "codex":
-		return Say("通过 Codex 以只读方式查询额度，查询前会核对账号\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Asks Codex for the quota, read-only, once the account matches\nAbout every four minutes, every minute when little is left, while the app is open")
-	case "claude":
-		return Say("Claude Code 仅向状态栏提供额度，读取时无需联网\n可以告诉 Agent：“把我的状态栏接入 Tokenbit”", "Claude Code tells its quota only to its status line; reading it needs no network\nTell your agent: \"Connect my status line to Tokenbit\"")
-	case "antigravity-cli":
-		return Say("通过 Antigravity CLI 查询额度，无法核对账号，查询时可能会刷新登录状态\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Asks the Antigravity CLI, which may renew its login; the account cannot be checked\nAbout every four minutes, every minute when little is left, while the app is open")
-	}
-	return Say("此密钥仅用于查询用量，Tokenbit 不会保存密钥\n运行期间约每 4 分钟查询一次，即将用完时每分钟一次", "Uses the key only to ask for the usage, and never stores it\nAbout every four minutes, every minute when little is left, while the app is open")
+	d, _ := pnCatalog().Subscription(source.Subscription)
+	return textOf(d.QuotaTip)
 }

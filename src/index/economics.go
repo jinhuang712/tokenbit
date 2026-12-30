@@ -16,21 +16,22 @@ import (
 // Pool views overlap (for example a 5h and a weekly window). Never sum them
 // to infer a bill, or treat API equivalence as a cash balance.
 type Economics struct {
-	DayOverride int              `json:"billing_day_override,omitempty"`
-	Basis       string           `json:"period_basis"`
-	Day         int              `json:"billing_day,omitempty"`
-	Cycle       int              `json:"previous_cycles,omitempty"`
-	End         time.Time        `json:"scheduled_end"`
-	Resets      []meter.Reset    `json:"confirmed_resets,omitempty"`
-	ResetUSD    *float64         `json:"reset_paid_usd"`
-	MissingFees int              `json:"unpriced_purchases"`
-	PaidUSD     *float64         `json:"recorded_spend_usd"`
-	Multiple    *float64         `json:"value_multiple"`
-	ValueStatus string           `json:"value_status"`
-	Pools       []PoolBudget     `json:"pools"`
-	Allowance   *meter.Allowance `json:"model_allowance,omitempty"`
+	DayOverride  int              `json:"billing_day_override,omitempty"`
+	Basis        string           `json:"period_basis"`
+	Day          int              `json:"billing_day,omitempty"`
+	BillingCycle int              `json:"previous_billing_cycles,omitempty"` // how many back, 0 the current one
+	End          time.Time        `json:"scheduled_end"`
+	Resets       []meter.Reset    `json:"confirmed_resets,omitempty"`
+	ResetUSD     *float64         `json:"reset_paid_usd"`
+	MissingFees  int              `json:"unpriced_purchases"`
+	PaidUSD      *float64         `json:"recorded_spend_usd"`
+	Multiple     *float64         `json:"value_multiple"`
+	ValueStatus  string           `json:"value_status"`
+	Pools        []PoolBudget     `json:"pools"`
+	Allowance    *meter.Allowance `json:"model_allowance,omitempty"`
 }
 
+// PoolBudget sums up one quota window of an account over the range.
 type PoolBudget struct {
 	Client          string          `json:"client"`
 	Profile         string          `json:"profile,omitempty"`
@@ -49,6 +50,7 @@ type PoolBudget struct {
 	Utilization     *float64        `json:"observed_utilization"`
 }
 
+// BudgetSegment is one uninterrupted part of a quota window and its estimate.
 type BudgetSegment struct {
 	Start           time.Time `json:"from"`
 	End             time.Time `json:"until"`
@@ -74,16 +76,24 @@ type BudgetSegment struct {
 	PotentialUSD    *float64  `json:"potential_api_usd_with_earned_resets"`
 }
 
-const maxEconomicsCycles = 120
+// MaxBillingCycleOffset is how many billing cycles back a report can go.
+const MaxBillingCycleOffset = 120
+
+// Values of Economics.Basis (period_basis).
+const (
+	rangeCustom        = "custom"
+	rangeBillingCycle  = "billing_cycle"
+	rangeCalendarMonth = "calendar_month"
+)
 
 func (r *Report) budgetRange(q Request, p meter.Preferences) error {
 	f := &r.Filter
-	if *f != (Filter{From: f.From, Until: f.Until, Subscription: f.Subscription, Account: f.Account, Inferred: f.Inferred}) {
+	if *f != (Filter{From: f.From, Until: f.Until, Subscription: f.Subscription, Account: f.Account, Inferred: f.Inferred, catalog: f.catalog}) {
 		return ErrFilter
 	}
-	e := &Economics{Basis: "custom", Pools: []PoolBudget{}}
+	e := &Economics{Basis: rangeCustom, Pools: []PoolBudget{}}
 	r.Economics = e
-	if (q.GoPlan == "") != (q.GoModel == "") || q.Cycle < 0 || q.Cycle > maxEconomicsCycles {
+	if (q.GoPlan == "") != (q.GoModel == "") || q.BillingCycle < 0 || q.BillingCycle > MaxBillingCycleOffset {
 		return ErrFilter
 	}
 	if f.From != nil || f.Until != nil {
@@ -102,7 +112,7 @@ func (r *Report) budgetRange(q Request, p meter.Preferences) error {
 }
 
 func applyCustomBudgetRange(q Request, f *Filter, e *Economics) error {
-	if q.Cycle != 0 || f.From == nil || f.Until == nil || !f.From.Before(*f.Until) || !f.From.Before(q.Now) {
+	if q.BillingCycle != 0 || f.From == nil || f.Until == nil || !f.From.Before(*f.Until) || !f.From.Before(q.Now) {
 		return ErrFilter
 	}
 	// Ledger timestamps have millisecond resolution. Use identical boundaries for fees and gauges.
@@ -115,13 +125,13 @@ func applyCustomBudgetRange(q Request, f *Filter, e *Economics) error {
 
 func applyBillingCycleRange(q Request, p meter.Preferences, f *Filter, e *Economics) {
 	day := p.BillingDay(f.Subscription, f.Account)
-	e.Day, e.Cycle = day, q.Cycle
+	e.Day, e.BillingCycle = day, q.BillingCycle
 	e.DayOverride = p.BillingOverride(f.Subscription, f.Account)
-	e.Basis = "billing_cycle"
+	e.Basis = rangeBillingCycle
 	if day == 1 && p.BillingDays["default"] == 0 && p.BillingDays[f.Subscription] == 0 && e.DayOverride == 0 {
-		e.Basis = "calendar_month"
+		e.Basis = rangeCalendarMonth
 	}
-	period := billingPeriod(q.Now, day, q.Cycle)
+	period := billingPeriod(q.Now, day, q.BillingCycle)
 	e.End, f.From = period.end, &period.from
 }
 
@@ -140,7 +150,7 @@ func (r *Report) economics(ctx context.Context, tx *sql.Tx, q Request, p meter.P
 	switch {
 	case f.Subscription != "":
 		err = r.expectedValue(ctx, tx, q, p, period{*f.From, e.End})
-	case f.Account == "" && e.Basis != "custom":
+	case f.Account == "" && e.Basis != rangeCustom:
 		err = r.ledger(ctx, tx, q, p)
 	}
 	if err != nil {
@@ -272,7 +282,7 @@ func resetMatchesFilter(x meter.Reset, f Filter) bool {
 	if f.Account != "" && f.Account != x.Account {
 		return false
 	}
-	if f.Subscription != "" && f.Subscription != x.Subscription {
+	if !f.matchesSubscription(x.Subscription) {
 		return false
 	}
 	return !x.At.Before(*f.From) && x.At.Before(*f.Until)
@@ -444,11 +454,7 @@ func decodePoolSample(data []byte, local int64) (meter.Sample, bool, error) {
 	if a.Account == "" || !a.Valid() {
 		return meter.Sample{}, false, nil
 	}
-	if local != 0 {
-		a.Origin = "local_import"
-	} else if a.Origin == "" {
-		a.Origin = "codex_log"
-	}
+	a.Origin = originOf(a, local != 0)
 	return a, true, nil
 }
 

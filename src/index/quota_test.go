@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -296,7 +297,7 @@ func TestStatusLineRequiresGrantAndProfile(t *testing.T) {
 	if ingest(src.Profile) == nil {
 		t.Fatal("unapproved relay")
 	}
-	b := quotaBinding{State: quota.State{Source: src, Enabled: true}}
+	b := quotaBinding{Source: src, Enabled: true}
 	if err := db.saveQuota(t.Context(), b, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +337,7 @@ func TestRemoteFailureFallsBackToFreshLog(t *testing.T) {
 	if err := db.commit(t.Context(), []change{{key: "log", windows: []meter.Sample{log}}}, status, meter.Preferences{}, false); err != nil {
 		t.Fatal(err)
 	}
-	b := quotaBinding{State: quota.State{Source: src, Enabled: true}}
+	b := quotaBinding{Source: src, Enabled: true}
 	live := []meter.Sample{src.Sample("codex", now.Add(-time.Minute), reset, 300, 63)}
 	b.Record(now, quota.Result{Samples: live})
 	if err := db.saveQuota(t.Context(), b, live); err != nil {
@@ -357,5 +358,261 @@ func TestRemoteFailureFallsBackToFreshLog(t *testing.T) {
 	r, err = db.Query(t.Context(), q)
 	if err != nil || !r.QuotaError || len(r.Windows) != 1 || r.Windows[0].Origin != "codex_log" || r.Windows[0].Remaining == nil || *r.Windows[0].Remaining != 39 || r.Windows[0].Stale || r.Quota[0].Code != "network_error" {
 		t.Fatal(err, r.Windows)
+	}
+}
+
+// claudeReadings enables the binding of a Claude Code folder, which has no
+// account to name, and keeps what its login read.
+func claudeReadings(t *testing.T, db *Store, at time.Time, origins ...string) (quotaBinding, string) {
+	t.Helper()
+	_, src := quotaFixture(t, db, "claude")
+	src.Account = "claude-" + src.Profile
+	login := src
+	login.Account = "org-" + meter.Hash("organization")
+	var samples []meter.Sample
+	for i, origin := range origins {
+		minutes := []int64{300, 10080}[i]
+		sample := login.Sample("claude", at, at.Add(4*time.Hour), minutes, 40)
+		sample.Origin = origin
+		samples = append(samples, sample)
+	}
+	b := quotaBinding{Source: src, Enabled: true}
+	b.Record(at, quota.Result{Samples: samples})
+	if err := db.saveQuota(t.Context(), b, samples); err != nil {
+		t.Fatal(err)
+	}
+	return b, login.Account
+}
+
+// readAccounts are the accounts and windows that a binding has readings of.
+func readAccounts(t *testing.T, db *Store, src quota.Source) []string {
+	t.Helper()
+	rows, err := db.db.QueryContext(t.Context(), "SELECT DISTINCT json_extract(CAST(sample AS TEXT),'$.account')||' '||json_extract(CAST(sample AS TEXT),'$.window_minutes') AS account FROM windows WHERE file=? ORDER BY account", "quota:"+src.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var account string
+		if err := rows.Scan(&account); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, account)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Before the login was known, a relay had a row under the name of its folder.
+// It goes with the first reading of the login, and nothing else does.
+func TestTheLoginTakesOverTheRowOfItsFolder(t *testing.T) {
+	now := time.Now().UTC()
+	read := func(src quota.Source, account string, ago time.Duration, minutes int64) meter.Sample {
+		src.Account = account
+		return src.Sample("claude", now.Add(-ago), now.Add(4*time.Hour), minutes, 40)
+	}
+	for _, tc := range []struct {
+		name, binding, reading string
+		kept                   []string
+	}{
+		{"a login", "claude-p", "org-b", []string{"org-a 300", "org-b 300"}},
+		{"still no login", "claude-p", "claude-p", []string{"claude-p 10080", "claude-p 300", "org-a 300"}},
+		{"a binding that the owner named", "work", "org-b", []string{"org-a 300", "org-b 300", "work 10080", "work 300"}},
+	} {
+		db := database(t)
+		src := quota.Source{Client: "claude", Profile: "p", Account: tc.binding, Subscription: "claude"}
+		other := quota.Source{Client: "claude", Profile: "q", Account: "claude-q", Subscription: "claude"}
+		save := func(src quota.Source, samples ...meter.Sample) {
+			if err := db.saveQuota(t.Context(), quotaBinding{Source: src, Enabled: true}, samples); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save(other, read(other, "claude-q", time.Hour, 300), read(other, tc.binding, time.Hour, 300))
+		save(src, read(src, "org-a", time.Hour, 300))
+		save(src, read(src, tc.binding, time.Minute, 300), read(src, tc.binding, time.Minute, 10080))
+		save(src, read(src, tc.reading, 0, 300))
+		if got := readAccounts(t, db, src); !slices.Equal(got, tc.kept) {
+			t.Errorf("%s: %q", tc.name, got)
+		}
+		if got := readAccounts(t, db, other); !slices.Equal(got, slices.Sorted(slices.Values([]string{"claude-q 300", tc.binding + " 300"}))) {
+			t.Errorf("%s: another folder has %q", tc.name, got)
+		}
+	}
+}
+
+// The usage of an account that the owner named goes by that name. Its readings
+// do too, whichever source they are from, so that the two can be compared.
+func TestANamedAccountKeepsItsUsageAndItsReadings(t *testing.T) {
+	db, now, home := database(t), time.Now().UTC().Truncate(time.Millisecond), filepath.Join(t.TempDir(), ".claude")
+	src := quota.Source{Client: "claude", Profile: "p", Account: "work", Subscription: "claude"}
+	from := now.Add(-5 * 24 * time.Hour)
+	used := event("used", 1000, 0)
+	used.At = now.Add(-24 * time.Hour)
+	p := meter.Preferences{
+		Prices:   []meter.Price{{Model: used.Model, From: from, Until: now.Add(time.Hour), Input: 1e6, Output: 1e6}},
+		Bindings: []meter.Binding{{Client: "claude", Connection: used.Connection, From: from, Target: "work", Subscription: "claude", Kind: "included"}},
+	}
+	status := Status{Sources: []Source{{Client: "claude", Profile: "p", Status: "ready"}}}
+	if err := db.commit(t.Context(), []change{{key: "fixture", events: []meter.Event{used}}}, status, p, true); err != nil {
+		t.Fatal(err)
+	}
+	b := quotaBinding{Source: src, Enabled: true}
+	reset := now.Add(48 * time.Hour).Truncate(time.Second)
+	before := src.Sample("claude", now.Add(-3*time.Hour), reset, 10080, 20) // from before the upgrade
+	if err := db.saveQuota(t.Context(), b, []meter.Sample{before}); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-00000000000a"
+	record := fmt.Sprintf(`{"oauthAccount":{"accountUuid":%q,"organizationUuid":%q},"cachedUsageUtilization":{"fetchedAtMs":%d,"accountUuid":%q,"utilization":{"seven_day":{"utilization":40,"resets_at":%q}}}}`,
+		id, id, now.Add(-time.Minute).UnixMilli(), id, reset.Format(time.RFC3339))
+	if err := os.WriteFile(home+".json", []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := src.Read(t.Context(), t.TempDir(), filepath.Join(home, "projects"), "")
+	b.Record(now, res)
+	if err := db.saveQuota(t.Context(), b, res.Samples); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"work", ""} {
+		r, err := db.Query(t.Context(), Request{Command: "windows", Now: now, Account: account})
+		if err != nil || len(r.Windows) != 1 || r.Windows[0].Account != "work" || r.Windows[0].Stale || *r.Windows[0].Used != 40 {
+			t.Errorf("windows of %q: %v %+v", account, err, r.Windows)
+		}
+	}
+	r, err := db.Query(t.Context(), Request{Command: "economics", Now: now, Subscription: "claude", Account: "work", From: &from, Until: &now})
+	if err != nil || r.Expected == nil || len(r.Expected.Accounts) != 1 || r.Expected.Accounts[0].Account != "work" || r.Expected.Accounts[0].Points != 40 {
+		t.Fatalf("%v %+v", err, r.Expected)
+	}
+}
+
+func TestClaudeReadingsKeepTheirOrigin(t *testing.T) {
+	db := database(t)
+	now := time.Now().UTC()
+	claudeReadings(t, db, now, "claude_usage_cache", "")
+	r, err := db.Query(t.Context(), Request{Command: "windows", Now: now})
+	if err != nil || len(r.Windows) != 2 {
+		t.Fatal(err, r.Windows)
+	}
+	for _, w := range r.Windows {
+		want := map[int64]string{300: "claude_usage_cache", 10080: "claude_statusline"}[w.Minutes]
+		if w.Origin != want || w.Fixed || w.Stale || w.Alert || w.Reason != "unverified_scope" {
+			t.Errorf("%d minutes: %+v", w.Minutes, w)
+		}
+	}
+
+	dbSDK := database(t)
+	claudeReadings(t, dbSDK, now, "claude_sdk", "")
+	rSDK, err := dbSDK.Query(t.Context(), Request{Command: "windows", Now: now})
+	if err != nil || len(rSDK.Windows) != 2 {
+		t.Fatal(err, rSDK.Windows)
+	}
+	for _, w := range rSDK.Windows {
+		want := map[int64]string{300: "claude_sdk", 10080: "claude_statusline"}[w.Minutes]
+		if w.Origin != want || w.Fixed || w.Stale || w.Alert || w.Reason != "unverified_scope" {
+			t.Errorf("sdk %d minutes: %+v", w.Minutes, w)
+		}
+	}
+}
+
+// Nothing new to read does not age what was read a moment ago.
+func TestAFreshClaudeReadingOutlivesAnIdleSource(t *testing.T) {
+	now := time.Now().UTC()
+	for _, tc := range []struct {
+		code   string
+		after  time.Duration
+		reason string
+		stale  bool
+	}{
+		{"relay_stale", time.Minute, "unverified_scope", false},
+		{"claude_cache_stale", time.Minute, "unverified_scope", false},
+		{"claude_cache_stale", meter.WindowTTL + time.Second, "claude_cache_stale", true},
+		{"relay_stale", meter.WindowTTL, "unverified_scope", false},
+		{"relay_stale", meter.WindowTTL + time.Second, "relay_stale", true},
+		{"relay_stale", 4 * time.Hour, "relay_stale", true},
+		{"relay_invalid", time.Minute, "relay_invalid", true},
+		{"profile_inactive", time.Minute, "profile_inactive", true},
+	} {
+		db := database(t)
+		b, _ := claudeReadings(t, db, now, "claude_usage_cache")
+		at := now.Add(tc.after)
+		b.Record(at, quota.Result{Code: tc.code})
+		if err := db.saveQuota(t.Context(), b, nil); err != nil {
+			t.Fatal(err)
+		}
+		r, err := db.Query(t.Context(), Request{Command: "windows", Now: at})
+		if err != nil || len(r.Windows) != 1 || r.Windows[0].Stale != tc.stale || r.Windows[0].Reason != tc.reason {
+			t.Errorf("%s after %s: %v %+v", tc.code, tc.after, err, r.Windows)
+		}
+	}
+	// The waiver is for local files alone. Another client keeps its failure.
+	r := Report{Quota: []quota.State{{Client: "codex", Enabled: true, Code: "relay_stale"}}}
+	reading := r.Quota[0].Sample("codex", now, now.Add(time.Hour), 300, 40)
+	if got := r.unavailableQuota(reading, "quota:"+r.Quota[0].ID(), now); got != "relay_stale" {
+		t.Error("another client:", got)
+	}
+	// So does an adapter that asks with the login of Claude Code.
+	r = Report{Quota: []quota.State{{Adapter: "acme", Client: "claude", Subscription: "ext.acme.pro", Enabled: true, Code: "claude_cache_stale"}}}
+	reading = r.Quota[0].Sample("main", now, now.Add(time.Hour), 300, 40)
+	if got := r.unavailableQuota(reading, quotaFile(r.Quota[0].Source), now); got != "claude_cache_stale" {
+		t.Error("an adapter:", got)
+	}
+}
+
+// A binding without an account reads that of the login, so a filter for the
+// login leaves out the binding but not its state.
+func TestAnAccountFilterKeepsTheStateOfItsReadings(t *testing.T) {
+	db := database(t)
+	now := time.Now().UTC()
+	b, login := claudeReadings(t, db, now, "claude_usage_cache")
+	query := func(account string) Report {
+		r, err := db.Query(t.Context(), Request{Command: "windows", Now: now, Account: account})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := query(login)
+	if len(r.Windows) != 1 || r.Windows[0].Stale || r.Windows[0].Reason != "unverified_scope" {
+		t.Fatalf("%+v", r.Windows)
+	}
+	if data, err := json.Marshal(r); err != nil || len(r.Quota) != 0 || strings.Contains(string(data), b.Account) {
+		t.Fatal("the filter lets another binding through", err, r.Quota)
+	}
+	if other := query("other"); len(other.Windows) != 0 || len(other.Quota) != 0 {
+		t.Fatal("cross-account leak")
+	}
+	b.Enabled = false
+	if err := db.saveQuota(t.Context(), b, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := query(login); len(r.Windows) != 1 || r.Windows[0].Reason != "refresh_disabled" {
+		t.Fatalf("a binding that is off: %+v", r.Windows)
+	}
+}
+
+// Within the cooldown of a query that goes online, Claude is read again.
+func TestAManualRefreshReadsClaudeAgain(t *testing.T) {
+	db := database(t)
+	roots, src := quotaFixture(t, db, "claude")
+	b := quotaBinding{Source: src, Enabled: true}
+	b.Record(time.Now().UTC(), quota.Result{Code: "relay_stale"})
+	if err := db.saveQuota(t.Context(), b, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	actions, calls := make(chan QuotaAction), make(chan quota.Source, 8)
+	fetch := func(s quota.Source, _ context.Context, _, _, _ string) quota.Result {
+		calls <- s
+		return quota.Result{Code: "relay_stale"}
+	}
+	startQuotaObserver(t, ctx, cancel, db, quotaOptions{roots: roots, actions: actions, fetch: fetch})
+	for i := range 2 {
+		triggerQuotaRefresh(t, ctx, actions, "the refresh did not end")
+		if len(calls) != i+1 {
+			t.Fatalf("read %d times after %d refreshes", len(calls), i+1)
+		}
 	}
 }

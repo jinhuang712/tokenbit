@@ -13,6 +13,7 @@ Tokenbit counts what the tools wrote down on this computer. Usage of a website, 
 | Gemini CLI | JSON and JSONL under `tmp/*/chats` | the message ID, with later corrections |
 
 - **Copies** A fork of a session repeats the requests of its parent. Tokenbit tells the inherited part from the new one by the IDs of the turns. While the parent is missing, it says so and does not guess from similar times or counts.
+- **Routes** Claude Code notes in `api-request-route` how it reaches a model. Tokenbit keeps the login (`default`), a key of Anthropic (`anthropic-api`), a cloud (such as `amazon-bedrock`) and a custom endpoint (`custom-endpoint`) apart, and only the login points to the Claude subscription. A log that notes no route counts as the login. A subagent starts with the route of the session that started it. Where that session used several, or its log was never seen, the route is unknown. An unknown route points to no subscription, and neither does one on which copies of an answer disagree. Usage that an older version read from a log that is now deleted keeps the connection it had.
 - **Tokens** The input contains what came from the cache and what was written to it. The output contains the reasoning that the tool reports.
 - **Cache hits** The cache reads divided by the input of the same requests. Requests that do not report the cache are left out of both.
 - **Value** The built-in prices are those of the standard service, as of the date in `price_basis`. Batch, priority and regional prices are not known. A model without a known price has no value, and the amount carries a plus sign.
@@ -23,7 +24,7 @@ Tokenbit counts what the tools wrote down on this computer. Usage of a website, 
 | Tool | Source | Limits |
 |---|---|---|
 | Codex | `rate_limits` in the logs, or the app server | the account that created a session is not proof of who pays |
-| Claude Code | the readings that claude-super-statusline keeps, or `rate_limits` that a status line passes on | only sessions with an answer in the last 15 minutes, for the organization of the present login |
+| Claude Code | `.claude.json` (`cachedUsageUtilization`), readings from claude-super-statusline, `rate_limits` from a status line, or on macOS the `claude` SDK `get_usage` control request | local readings within the last 15 minutes are used first; otherwise macOS asks `claude` read-only in a write sandbox (about every 4 minutes) |
 | Claude desktop | `plan-usage-history.json` | names no reset, and an organization in place of a login |
 | Antigravity | `agy usage --json` | the present login of the CLI; Gemini and Claude/GPT apart |
 | OpenCode Go | the usage interface | one key that is switched on; more through the environment |
@@ -52,8 +53,8 @@ The speed is the output divided by the time from the first output to the last. T
 
 - The databases of the tools are opened as plain files and copied to a private folder. SQLite opens the copy alone. The copy is deleted after the reading.
 - A change in a folder only triggers a check. Recent files are looked at every 0.9 seconds and all files every 20, so a missed event costs little.
-- The index holds counts, times, model names, connections and the place of the evidence. Sessions, accounts and paths become digests. Prompts, answers and keys are not stored.
-- The two checks that run a program of the tool do so in a sandbox of macOS, which stops it from writing outside its folder. Without the sandbox they do not run.
+- The index holds counts, times, model names, connections and the place of the evidence. Sessions, accounts and paths become digests. Prompts, answers, keys and the addresses of endpoints are not stored.
+- The checks that run a program of a tool (Codex, Antigravity CLI, Claude Code) do so in a sandbox of macOS, which stops it from writing outside its folder. Without the sandbox they do not run.
 
 ## Cost of running it
 

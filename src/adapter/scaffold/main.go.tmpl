@@ -1,0 +1,215 @@
+// Command adapter tells Tokenbit about the usage of __ID__. It gets one JSON
+// request on standard input, answers with one JSON object per line and ends.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	client       = "app"  // as in manifest.json
+	subscription = "plan" // as in manifest.json
+	profile      = "default"
+
+	keyEnv   = "__ENV__"
+	quotaURL = "https://api.example.com/v1/quota"
+)
+
+// object is one line of the answer.
+type object map[string]any
+
+type request struct {
+	Protocol   int    `json:"protocol"`
+	Op         string `json:"op"`
+	ReadScopes []struct {
+		Path string `json:"path"`
+	} `json:"read_scopes"`
+	Cursor struct {
+		Offset int64 `json:"offset"`
+	} `json:"cursor"`
+	MaxEvents int `json:"max_events"`
+}
+
+func main() {
+	if err := run(os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(in io.Reader, out io.Writer) error {
+	var req request
+	if err := json.NewDecoder(in).Decode(&req); err != nil {
+		return err
+	}
+	if req.Protocol != 1 || len(req.ReadScopes) == 0 {
+		return errors.New("not a request of protocol 1")
+	}
+	buffered := bufio.NewWriter(out)
+	lines := json.NewEncoder(buffered)
+	var err error
+	switch req.Op {
+	case "discover":
+		err = discover(req, lines)
+	case "usage":
+		err = usage(req, lines)
+	case "quota.active":
+		err = quota(lines)
+	default:
+		err = fmt.Errorf("unsupported operation: %s", req.Op)
+	}
+	return errors.Join(err, buffered.Flush())
+}
+
+func logFile(req request) string { return filepath.Join(req.ReadScopes[0].Path, "usage.jsonl") }
+
+// discover says what is on this computer. Without the log there is nothing.
+func discover(req request, lines *json.Encoder) error {
+	name := logFile(req)
+	info, err := os.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return lines.Encode(object{"type": "done"})
+	}
+	if err != nil {
+		return err
+	}
+	for _, line := range []object{
+		{"type": "profile", "client": client, "profile": profile},
+		{"type": "connection", "client": client, "profile": profile, "connection": "default", "provider": "api"},
+		{"type": "subscription_hint", "client": client, "profile": profile, "subscription": subscription, "last_sign": info.ModTime().UTC()},
+		{"type": "quota_offer", "client": client, "profile": profile, "subscription": subscription},
+		{"type": "watch_path", "path": name},
+		{"type": "done"},
+	} {
+		if err := lines.Encode(line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// record is one line of the log. Change it to what your tool writes.
+type record struct {
+	ID        string    `json:"id"`
+	Session   string    `json:"session"`
+	Project   string    `json:"project"`
+	Account   string    `json:"account"`
+	Time      time.Time `json:"time"`
+	Model     string    `json:"model"`
+	Input     int64     `json:"input"`
+	Output    int64     `json:"output"`
+	CacheRead int64     `json:"cache_read"`
+}
+
+// usage tells the requests that the log has gained since the cursor.
+func usage(req request, lines *json.Encoder) error {
+	records, skipped, next, complete, err := readLog(logFile(req), req.Cursor.Offset, req.MaxEvents)
+	if err != nil {
+		return err
+	}
+	for _, r := range records {
+		err := lines.Encode(object{
+			"type": "usage", "id": r.ID, "session_ref": r.Session, "project_path": r.Project, "account_ref": r.Account,
+			"provider": "api", "connection": "default", "model": r.Model, "at": r.Time,
+			"input_tokens": r.Input, "output_tokens": r.Output, "cache_read_tokens": r.CacheRead,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if skipped > 0 {
+		if err := lines.Encode(object{"type": "gap", "reason": "unreadable_line", "count": skipped}); err != nil {
+			return err
+		}
+	}
+	return lines.Encode(object{"type": "done", "mode": "incremental", "next_cursor": object{"offset": next}, "complete": complete})
+}
+
+// readLog reads whole lines from an offset on. A line that is still being
+// written waits for the next time.
+func readLog(name string, offset int64, most int) (records []record, skipped int, next int64, complete bool, err error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	if offset > info.Size() {
+		offset = 0 // the log was begun anew
+	}
+	if _, err = f.Seek(offset, io.SeekStart); err != nil {
+		return nil, 0, 0, false, err
+	}
+	in := bufio.NewReader(f)
+	for len(records) < most {
+		line, err := in.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return records, skipped, offset, true, nil
+		}
+		if err != nil {
+			return nil, 0, 0, false, err
+		}
+		offset += int64(len(line))
+		var r record
+		if json.Unmarshal(line, &r) != nil || r.ID == "" || r.Time.IsZero() {
+			skipped++
+			continue
+		}
+		records = append(records, r)
+	}
+	return records, skipped, offset, false, nil
+}
+
+// quota asks the service. It runs only after the owner turned that check on.
+func quota(lines *json.Encoder) error {
+	key := os.Getenv(keyEnv)
+	if key == "" {
+		return lines.Encode(object{"type": "done", "status": "missing_key"})
+	}
+	used, resets, status := askService(key)
+	if status != "ok" {
+		return lines.Encode(object{"type": "done", "status": status})
+	}
+	reading := object{
+		"type": "observation", "kind": "window", "subscription": subscription, "pool": "requests", "as_of": time.Now().UTC(),
+		"window_minutes": 10080, "used_percent": used, "resets_at": resets, "fixed_reset": true,
+	}
+	return errors.Join(lines.Encode(reading), lines.Encode(object{"type": "done", "status": "ok"}))
+}
+
+// askService reads the used percentage of the week. Change it to your service.
+func askService(key string) (used float64, resets time.Time, status string) {
+	req, err := http.NewRequest(http.MethodGet, quotaURL, nil)
+	if err != nil {
+		return 0, resets, "request_failed"
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return 0, resets, "network_error"
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return 0, resets, "request_refused"
+	}
+	var body struct {
+		Used   float64   `json:"used_percent"`
+		Resets time.Time `json:"resets_at"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&body) != nil {
+		return 0, resets, "invalid_response"
+	}
+	return body.Used, body.Resets, "ok"
+}

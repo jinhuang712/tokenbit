@@ -156,7 +156,7 @@ func (b Binding) Valid() bool {
 	}
 }
 func (b Binding) validLabels() bool {
-	if !Known(b.Client) || Label(b.Connection) == "" || Label(b.Subscription) == "" || b.From.IsZero() {
+	if !Known(b.Client) || Label(b.Connection) == "" || !ValidSubscription(b.Subscription) || b.From.IsZero() || !Storable(b.From, b.Until) {
 		return false
 	}
 	if !b.Until.IsZero() && !b.Until.After(b.From) {
@@ -176,17 +176,10 @@ func (b Binding) validAccountScope() bool {
 	return b.RequestAccount == "" || b.Target == "" || b.Target == b.RequestAccount
 }
 func (v Payment) valid() bool {
-	return (v.Account == "" || ValidAccount(v.Account)) && Label(v.Subscription) != "" && !v.At.IsZero() && v.Cents > 0 && v.Cents <= 1e10 && (v.Kind == "subscription" || v.Kind == "extra")
+	return (v.Account == "" || ValidAccount(v.Account)) && ValidSubscription(v.Subscription) && !v.At.IsZero() && Storable(v.At) && v.Cents > 0 && v.Cents <= 1e10 && (v.Kind == "subscription" || v.Kind == "extra")
 }
 func validWindowPreference(v Sample) bool {
-	return v.Valid() && v.Origin == "" && Known(v.Client) && Label(v.Pool) != "" && Label(v.Subscription) != "" && ValidAccount(v.Account)
-}
-func Known(client string) bool {
-	switch client {
-	case "codex", "claude", "claude-desktop", "opencode", "gemini", "antigravity", "antigravity-cli":
-		return true
-	}
-	return false
+	return v.Valid() && Storable(v.AsOf, v.Reset) && v.Origin == "" && Known(v.Client) && Label(v.Pool) != "" && ValidSubscription(v.Subscription) && ValidAccount(v.Account)
 }
 func (p Preferences) Bind(e Event) (subscription, kind, reason string) {
 	a := p.Resolve(e)

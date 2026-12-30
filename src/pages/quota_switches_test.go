@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,6 +121,24 @@ func TestQuotaSwitchActions(t *testing.T) {
 	v.Quota = []quota.State{{Source: login, Enabled: true}, {Source: active}, {Source: key, Enabled: true}}
 	if got := switchOf(v, "opencode-go").Actions(); !slices.Equal(got, []index.QuotaAction{{Source: login}, {Source: key}}) {
 		t.Fatal(got)
+	}
+}
+
+// Claude prefers fresh local files and falls back to the sandboxed CLI on macOS.
+func TestTheTipOfClaudeNamesItsSources(t *testing.T) {
+	was := inEnglish.Load()
+	t.Cleanup(func() { inEnglish.Store(was) })
+	for english, wants := range map[bool][]string{
+		false: {"/usage", "状态栏", "macOS 沙箱", "4 分钟"},
+		true:  {"/usage", "status line", "macOS sandbox", "four minutes"},
+	} {
+		inEnglish.Store(english)
+		tip := quotaWayTip(quota.Source{Client: "claude", Subscription: "claude"})
+		for _, want := range wants {
+			if !strings.Contains(tip, want) {
+				t.Errorf("%q does not say %q", tip, want)
+			}
+		}
 	}
 }
 

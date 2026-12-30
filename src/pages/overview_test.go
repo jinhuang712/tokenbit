@@ -102,7 +102,9 @@ func TestResetText(t *testing.T) {
 		{2 * time.Hour, "2 小时后重置"},
 		{121 * time.Minute, "今天 18:16重置"},
 		{20 * time.Hour, "明天 12:15重置"},
-		{6 * 24 * time.Hour, "12/28 16:15重置"},
+		{2 * 24 * time.Hour, "周四 12/24 16:15重置"},
+		{6 * 24 * time.Hour, "周一 12/28 16:15重置"},
+		{30 * 24 * time.Hour, "周四 01/21 16:15重置"},
 	} {
 		if got := pnResetText(overviewNow.Add(tc.in), overviewNow).String(); got != tc.want {
 			t.Errorf("%v: %q, want %q", tc.in, got, tc.want)
@@ -111,7 +113,7 @@ func TestResetText(t *testing.T) {
 	if got := pnResetText(time.Time{}, overviewNow).String(); got != "" {
 		t.Fatal(got)
 	}
-	for in, want := range map[time.Duration]string{-time.Minute: "随时可能用完", 21 * time.Minute: "21 分钟后可能用完", 26 * time.Hour: "明天 18:15可能用完", 50 * time.Hour: "12/24可能用完"} {
+	for in, want := range map[time.Duration]string{-time.Minute: "随时可能用完", 21 * time.Minute: "21 分钟后可能用完", 26 * time.Hour: "明天 18:15可能用完", 50 * time.Hour: "周四 12/24可能用完"} {
 		if got := pnExhaustText(overviewNow.Add(in), overviewNow).String(); got != want {
 			t.Errorf("%v: %q, want %q", in, got, want)
 		}
@@ -143,15 +145,15 @@ func TestSmallToolsAreNamed(t *testing.T) {
 	days := overviewDays()
 	last := &days[len(days)-2]
 	last.Tools[toolOpenCode], last.Total = 300, last.Total+300
-	if got := pnDayTip(*last).text(); !strings.HasSuffix(got, "\nOpenCode  300") || !strings.Contains(got, "\nClaude  ") {
+	if got := pnDayTip("12/21", *last).text(); !strings.HasSuffix(got, "\nOpenCode  300") || !strings.Contains(got, "\nClaude  ") {
 		t.Fatalf("%q", got)
 	}
-	if got := pnDayTip(point{At: overviewNow}).text(); got != "12/22  没有记录" {
+	if got := pnDayTip("12/22", point{At: overviewNow}).text(); got != "12/22  没有记录" {
 		t.Fatalf("%q", got)
 	}
-	v := &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Days: days}
-	p := openOverview(t, v)
-	if err := p.Hover("OpenCode  近 30 天 300"); err != nil {
+	v := &Screen{Select: Selection{timeRange: lastDays(7)}, Now: overviewNow, From: index.Midnight(overviewNow).AddDate(0, 0, -6), Until: overviewNow, Days: days}
+	p := openOverview(t, charted(v))
+	if err := p.Hover("OpenCode  近 7 天 300"); err != nil {
 		t.Fatal("a small tool has no key:", err)
 	}
 }
@@ -192,9 +194,36 @@ func overviewDays() []point {
 	out := make([]point, overviewSpan)
 	for i := range out {
 		total := int64(i%5) * 1e8
-		out[i] = point{At: today.AddDate(0, 0, i-overviewSpan+1), Total: total, Tools: [toolKinds]int64{toolClaude: total}}
+		out[i] = point{At: index.MidnightAfter(today, i-overviewSpan+1), Total: total, Tools: [toolKinds]int64{toolClaude: total}}
 	}
 	return out
+}
+
+// inHours reports a range whose charts show hours, as the index decides it.
+func inHours(at span) bool { return at.until.Sub(at.from) < 48*time.Hour+time.Second }
+
+// charted gives a page that was made by hand its charts, as if its days had
+// been read from the index. The usage of a day lies in four of its hours.
+func charted(v *Screen) *Screen {
+	at := v.covered()
+	r := index.Report{Hourly: inHours(at)}
+	first := v.From
+	if r.Hourly && v.Select.running() {
+		first = index.ChartStart(at.from, pnNow(v))
+	}
+	for _, day := range v.Days {
+		for tool, client := range [toolKinds]string{"claude", "codex", "antigravity", "opencode"} {
+			half := day.Tools[tool] / 2
+			for i, hour := range []int{9, 10, 14, 16} {
+				used := []int64{day.Tools[tool] - half, half / 2, half / 4, half - half/2 - half/4}[i]
+				if at := day.At.Add(time.Duration(hour) * time.Hour); used > 0 && !at.Before(first) && at.Before(v.Until) {
+					r.Usage = append(r.Usage, index.Group{Client: client, Last: at, Total: used})
+				}
+			}
+		}
+	}
+	populateCharts(v, r)
+	return v
 }
 
 type overviewPage struct {
@@ -205,6 +234,7 @@ type overviewPage struct {
 
 func openOverview(t *testing.T, v *Screen) *overviewPage {
 	t.Helper()
+	stillLogo(t)
 	p := &overviewPage{}
 	p.Tester = ui.NewTesterWith(func() {
 		panel(v, func(sel Selection) { p.went = append(p.went, sel) }, func(key string) { p.muted = append(p.muted, key) })
@@ -240,7 +270,7 @@ func TestOverviewShowsFiguresAndSwitchesRange(t *testing.T) {
 		click string
 		want  Selection
 	}{
-		{"7 天", Selection{Period: "7d"}},
+		{"近 7 天", Selection{Period: "7d"}},
 		{"账期", Selection{Period: "month"}},
 		{"Claude", Selection{Subscription: "claude"}},
 		{"报告", Selection{Page: "report"}},
@@ -274,21 +304,23 @@ func TestSubscriptionSaysWhatWasInferred(t *testing.T) {
 }
 
 func TestOverviewStates(t *testing.T) {
-	v := &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Notice: "来源记录有 2 处缺口"}
-	if p := openOverview(t, v); !p.HasText("近 30 天没有用量记录") || !p.HasText("暂无额度数据") || !p.HasText("记录不完整") {
+	v := &Screen{Found: found("claude", "chatgpt"), Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Notice: "来源记录有 2 处缺口"}
+	if p := openOverview(t, v); !p.HasText("今天没有用量记录") || !p.HasText("暂无额度数据") || !p.HasText("记录不完整") {
 		t.Fatal(p.Texts())
 	}
 	v.Select.Subscription = "claude"
-	if p := openOverview(t, v); !p.HasText("近 30 天没有 Claude 的用量") {
+	if p := openOverview(t, v); !p.HasText("今天未记录到 Claude 用量") {
 		t.Fatal(p.Texts())
 	}
 	v.Select.Subscription = ""
 	risk := left("codex", "chatgpt", "one", 10080, 9)
-	risk.Risk, risk.Key, risk.Exhaust = true, "alert", overviewNow.Add(26*time.Hour)
+	risk.Risk, risk.Key, risk.Exhaust, risk.Reset = true, "alert", overviewNow.Add(26*time.Hour), overviewNow.Add(74*time.Hour)
 	v.Windows = []Allowance{risk}
 	p := openOverview(t, v)
-	if !p.HasText("可能用完") || !p.HasText("18:15") {
-		t.Fatal(p.Texts())
+	for _, text := range []string{"周五", "18:15", "重置", "预计明天", "用完"} {
+		if !p.HasExactText(text) {
+			t.Error("missing", text, p.Texts())
+		}
 	}
 	if err := p.Click("本次不再提醒"); err != nil {
 		t.Fatal(err)
@@ -308,7 +340,7 @@ func TestAWindowThatHasStartedAgainShowsNoShare(t *testing.T) {
 	for _, one := range []Allowance{short, unreported} {
 		v := &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Windows: []Allowance{one, stale(left("codex", "chatgpt", "one", 10080, 3), 16*time.Hour)}}
 		for _, sub := range []string{"", "chatgpt"} {
-			v.Select.Subscription = sub
+			v.Select.Subscription = Subs(sub)
 			p := openOverview(t, v)
 			if !p.HasText("已重置") || !p.HasText("—") || !p.HasText("3") || p.HasText("84") {
 				t.Error(sub, p.Texts())
@@ -326,14 +358,14 @@ func TestWeeksBeginOnAMonday(t *testing.T) {
 	for _, back := range []int{0, 200, 358, 900} {
 		var days []point
 		for i := back; i >= 0; i-- {
-			days = append(days, point{At: today.AddDate(0, 0, -i), Total: int64(back - i + 1)})
+			days = append(days, point{At: index.MidnightAfter(today, -i), Total: int64(back - i + 1)})
 		}
 		got := pnWholeWeeks(days)
 		if got[0].At.Weekday() != time.Monday || len(got) != (pnHeatWeeks-1)*pnDaysInWeek+2 || !got[len(got)-1].At.Equal(today) {
 			t.Errorf("%d days back: %d days from %v", back, len(got), got[0].At)
 		}
 		for i, d := range got {
-			if !d.At.Equal(got[0].At.AddDate(0, 0, i)) || d.At.Before(days[0].At) != (d.Total == 0) {
+			if !d.At.Equal(index.MidnightAfter(got[0].At, i)) || d.At.Before(days[0].At) != (d.Total == 0) {
 				t.Fatal(back, "days", i, d)
 			}
 		}
@@ -346,10 +378,11 @@ func TestWeeksBeginOnAMonday(t *testing.T) {
 // The overview is one page: its parts stand one below the other over the
 // whole width, and all but its head go up together.
 func TestOverviewIsOneLongPage(t *testing.T) {
+	forgetScroll(t)
 	quota := left("claude", "claude", "one", 300, 40)
-	p := openOverview(t, &Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Days: overviewDays(), Windows: []Allowance{quota}})
+	p := openOverview(t, charted(&Screen{Now: overviewNow, From: index.Midnight(overviewNow), Until: overviewNow, Days: overviewDays(), Windows: []Allowance{quota}}))
 	p.Advance(3 * time.Second) // it has come in
-	parts := []string{"等价估值", "每日用量", "活跃度", "订阅额度"}
+	parts := []string{"今天用量", "等价估值", "每小时用量", "活跃度", "当前额度"}
 	places := func() (at []float32) {
 		for _, name := range parts {
 			box, ok := p.Find(name)
@@ -366,7 +399,7 @@ func TestOverviewIsOneLongPage(t *testing.T) {
 	}
 	charts := 0
 	for _, a := range p.AccessAll() {
-		if strings.HasPrefix(a.Name, "近 30 天每日用量") || a.Name == "近一年活跃度，67 天有用量" {
+		if strings.HasPrefix(a.Name, "近 24 小时每小时用量") || a.Name == "近一年活跃度，67 天有用量" {
 			charts++
 			if box, _ := p.Find(a.Name); box.X+box.W != 980-pnPageSide || box.W != 712 {
 				t.Error("it does not fill the line:", a.Name, box)

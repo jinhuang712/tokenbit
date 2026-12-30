@@ -17,17 +17,20 @@ const (
 	weeklyWindowMinutes   = 10080
 	overviewHistoryOffset = -83
 	hoursPerDay           = 24
+	monthLength           = "1mo" // of a window that lasts a month
 )
 
 var (
 	windowOriginLabels = map[string]words{
-		"codex_log":         {"Codex 日志", "Codex log"},
-		"codex_rpc":         {"Codex 查询", "asked Codex"},
-		"go_usage":          {"Go 查询", "asked OpenCode Go"},
-		"agy_usage":         {"agy 查询", "asked agy"},
-		"claude_statusline": {"Claude 状态栏", "Claude status line"},
-		"claude_history":    {"Claude 桌面历史", "Claude desktop history"},
-		"local_import":      {"本地导入", "local import"},
+		"codex_log":          {"Codex 日志", "Codex log"},
+		"codex_rpc":          {"Codex 查询", "asked Codex"},
+		"go_usage":           {"Go 查询", "asked OpenCode Go"},
+		"agy_usage":          {"agy 查询", "asked agy"},
+		"claude_statusline":  {"Claude 状态栏", "Claude status line"},
+		"claude_usage_cache": {"Claude 用量缓存", "Claude usage cache"},
+		"claude_sdk":         {"Claude 查询", "asked Claude"},
+		"claude_history":     {"Claude 桌面历史", "Claude desktop history"},
+		"local_import":       {"本地导入", "local import"},
 	}
 	windowPoolLabels = map[string]string{
 		"gemini":     "Gemini",
@@ -52,25 +55,28 @@ func NewScreen(sel Selection, r index.Report, now time.Time) *Screen {
 	if r.Filter.Until != nil {
 		until = *r.Filter.Until
 	}
+	r.Catalog = r.Catalog.OrBuiltin()
+	UseCatalog(r.Catalog)
 	v := &Screen{
-		Select: sel, Checked: r.Checked, From: from, Until: until, ChartFrom: r.ChartFrom, ChartTo: r.ChartTo,
+		Catalog: r.Catalog,
+		Select:  sel, Checked: r.Checked, From: from, Until: until,
 		Total: asStats(r.Totals), Models: r.Models, Ledger: r.Ledger,
-		Routes: r.Routes, Quota: r.Quota, Found: r.Found, Profiles: r.Sources, Now: now, Aliases: r.Aliases,
+		Routes: r.Routes, Quota: r.Quota, Found: r.Found, Profiles: r.Sources, Now: now, Aliases: r.Aliases, Settings: r.Settings,
 		Broken:  strings.Join(brokenSettings(r), " · "),
 		Notice:  strings.Join(append(brokenSettings(r), coverageGaps(r, now)...), " · "),
-		Windows: buildScreenAllowances(r),
+		Windows: buildScreenAllowances(r), Observations: r.Observations, QuotaOffers: r.QuotaOffers,
 	}
-	v.Expected = r.Expected
+	v.Expected, v.Cycle = r.Expected, r.Cycle
 	if pnIsOverview(sel.Page) {
 		v.Models = modelUse(r.Groups)
-	}
-	if sel.Page == "models" {
-		first, last := v.chart()
-		v.ModelDays, v.SpeedDays = modelDays(r.ModelDays, first, last), r.SpeedDays
+		if sel.Subscription.Any() {
+			v.Hours = r.Usage
+		}
 	}
 	populateScreenWeek(v, r)
-	if sel.ranged() {
-		populateDailyChart(v, r, now)
+	if sel.ranged() && !v.cycleMissing() {
+		populateCharts(v, r)
+		populateDays(v, r, now)
 	}
 	return v
 }
@@ -127,23 +133,57 @@ func buildScreenAllowances(r index.Report) []Allowance {
 	var list []Allowance
 	for _, w := range r.Windows {
 		records[w.Subscription+"|"+w.Account] = true
-		list = append(list, buildWindowAllowance(w))
+		a := buildWindowAllowance(w)
+		a.Refill = w.LatestReset(r.Settings.Resets, w.AsOf)
+		a.attachCycle(w, r.IdleCycles[w.CycleGroup], r.Settings.Resets)
+		list = append(list, a)
+	}
+	for _, o := range r.Observations {
+		records[o.Subscription+"|"+o.Account] = true
 	}
 	return appendPendingQuotaAllowances(list, r, records)
+}
+
+func (a *Allowance) attachCycle(w meter.Window, last *index.QuotaCycle, resets []meter.Reset) {
+	if last != nil {
+		a.LastCycle, a.CycleGroup = last, last.Group
+		return
+	}
+	if !meter.ValidAccount(w.Account) || w.Origin == "claude_history" || w.Remaining == nil || a.Reset.IsZero() || !w.Fixed && *w.Remaining == fullRemaining {
+		return
+	}
+	a.Start = w.CycleStart(resets)
+	if !a.Start.After(a.AsOf) {
+		a.CycleGroup = w.Group()
+	}
 }
 
 func buildWindowAllowance(w meter.Window) Allowance {
 	a := Allowance{
 		Account: w.Account, Profile: w.Profile,
-		Client: w.Client, Subscription: w.Subscription, Origin: windowOriginLabels[w.Origin].String(),
-		AsOf: w.AsOf, Reset: w.Reset, Remaining: w.Remaining, Stale: w.Stale, Risk: w.Risk,
-		Status: windowPeriodLabel(w), Pool: w.Pool, Minutes: w.Minutes, Length: windowLength(w),
+		Client: w.Client, Subscription: w.Subscription, Origin: windowOriginLabel(w),
+		AsOf: w.AsOf, Reset: w.Reset, Fixed: w.Fixed, Remaining: w.Remaining, Stale: w.Stale, Risk: w.Risk,
+		Status: windowPeriodLabel(w), PoolName: windowPoolName(w), Via: w.Origin, Pool: w.Pool, Minutes: w.Minutes, Length: windowLength(w), Monthly: w.Period == "monthly",
 	}
 	applyWindowStatusSuffix(&a, w)
+	if w.Reason == "awaiting_reset_observation" {
+		a.Reset = time.Time{} // of the window before the reset
+	}
 	if w.Exhaust != nil {
 		a.Exhaust = *w.Exhaust
 	}
 	return a
+}
+
+// windowOriginLabel names what a reading comes from.
+func windowOriginLabel(w meter.Window) string {
+	if label, ok := windowOriginLabels[w.Origin]; ok {
+		return label.String()
+	}
+	if meter.BuiltInClient(w.Client) && !external(w.Subscription) {
+		return ""
+	}
+	return adapterOrigin(w.Client, w.Subscription)
 }
 
 func windowPeriodLabel(w meter.Window) string {
@@ -157,10 +197,18 @@ func windowPeriodLabel(w meter.Window) string {
 	if w.Period == "monthly" {
 		label = Say("每月", "Monthly")
 	}
-	if w.Origin == "agy_usage" || w.Client == "codex" && w.Pool != "codex" {
-		return cmp.Or(windowPoolLabels[w.Pool], w.Pool) + " · " + label
+	if pool := windowPoolName(w); pool != "" {
+		return pool + " · " + label
 	}
 	return label + Say("窗口", " window")
+}
+
+// windowPoolName names the pool of a login that has more than one.
+func windowPoolName(w meter.Window) string {
+	if w.Origin == "agy_usage" || w.Client == "codex" && w.Pool != "codex" {
+		return cmp.Or(windowPoolLabels[w.Pool], w.Pool)
+	}
+	return ""
 }
 
 // windowLength is a window's length as a short unit.
@@ -168,7 +216,7 @@ func windowLength(w meter.Window) string {
 	const minutesPerDay = minutesPerHour * hoursPerDay
 	switch {
 	case w.Period == "monthly":
-		return "30d"
+		return monthLength
 	case w.Minutes > 0 && w.Minutes%minutesPerDay == 0:
 		return fmt.Sprintf("%dd", w.Minutes/minutesPerDay)
 	case w.Minutes > 0 && w.Minutes%minutesPerHour == 0:
@@ -180,28 +228,39 @@ func windowLength(w meter.Window) string {
 func applyWindowStatusSuffix(a *Allowance, w meter.Window) {
 	switch {
 	case w.Stale:
-		a.Status += staleWindowStatusSuffix(w.Reason)
+		a.Note = staleWindowNote(w)
+		a.Status += staleWindowStatusSuffix(w)
 	case w.Muted:
-		a.Status += Say(" · 已关闭提醒", " · muted")
+		a.Note = Say("已关闭提醒", "muted")
+		a.Status += " · " + a.Note
 	case w.Risk:
 		a.Key = w.Key
 	}
 }
 
-func staleWindowStatusSuffix(reason string) string {
-	switch reason {
+func staleWindowStatusSuffix(w meter.Window) string {
+	if note := staleWindowNote(w); note != "" {
+		return " · " + note
+	}
+	return ""
+}
+
+func staleWindowNote(w meter.Window) string {
+	switch w.Reason {
 	case "window_unreported":
-		return Say(" · 已停止上报", " · no longer reported")
+		return Say("已停止上报", "no longer reported")
 	case "ambiguous_window":
-		return Say(" · 数据冲突", " · readings disagree")
+		return Say("数据冲突", "readings disagree")
 	case "awaiting_reset_observation":
-		return Say(" · 等待重置后的数据", " · waiting for a reading after the reset")
+		return Say("等待重置后的数据", "waiting for a reading after the reset")
 	case "expired", "":
 		// The last reading and its age are shown separately.
 		return ""
-	default:
-		return " · " + quotaMessage("", reason)
 	}
+	if external(w.Subscription) {
+		return adapterMessage(w.Client, w.Reason)
+	}
+	return quotaMessage("", w.Reason)
 }
 
 func appendPendingQuotaAllowances(list []Allowance, r index.Report, records map[string]bool) []Allowance {
@@ -211,7 +270,7 @@ func appendPendingQuotaAllowances(list []Allowance, r index.Report, records map[
 		}
 		list = append(list, Allowance{
 			Client: state.Client, Profile: state.Profile, Subscription: state.Subscription,
-			Account: state.Account, Status: quotaMessage(state.Client, state.Code),
+			Account: state.Account, Status: stateMessage(state),
 		})
 	}
 	return list
@@ -220,8 +279,8 @@ func appendPendingQuotaAllowances(list []Allowance, r index.Report, records map[
 // loginAnswered reports a query of Claude Code whose reading names the account
 // of the login, which the query did not know before.
 func loginAnswered(windows []meter.Window, state quota.State) bool {
-	return state.Client == "claude" && state.Code == "ok" && slices.ContainsFunc(windows, func(w meter.Window) bool {
-		return w.Origin == state.Origin() && w.Profile == state.Profile
+	return state.Asks("claude") && state.Code == "ok" && slices.ContainsFunc(windows, func(w meter.Window) bool {
+		return (w.Origin == state.Origin() || w.Origin == "claude_usage_cache" || w.Origin == "claude_sdk") && w.Profile == state.Profile
 	})
 }
 
@@ -232,26 +291,42 @@ func populateScreenWeek(v *Screen, r index.Report) {
 	v.Weekly, v.Previous = r.Weekly, asStats(r.Weekly.Baseline)
 }
 
-func populateDailyChart(v *Screen, r index.Report, now time.Time) {
+// populateCharts splits the usage of the range into its hours or days.
+func populateCharts(v *Screen, r index.Report) {
+	if v.From.IsZero() {
+		return
+	}
+	v.Line = newTimeline(timelineSpec{at: v.covered(), hourly: r.Hourly, running: v.Select.running(), todayChart: v.Select.todayChart(), now: pnNow(v)})
+	if v.Select.Page == "models" {
+		v.ModelDays, v.SpeedDays = modelDays(r.ModelDays, v.Line), r.SpeedDays
+		return
+	}
+	v.Usage = make([]point, len(v.Line.starts))
+	for i, start := range v.Line.starts {
+		v.Usage[i].At = start
+	}
+	for _, g := range r.Usage {
+		v.Usage[v.Line.find(g.Last)].add(g.Client, g.Total)
+	}
+}
+
+// populateDays has every day on record up to today, whatever the range is.
+func populateDays(v *Screen, r index.Report, now time.Time) {
 	today := index.Midnight(now)
 	days := map[time.Time]point{}
 	for _, g := range r.Days {
 		at := index.Midnight(g.Last.Local())
 		day := days[at]
-		day.Total += g.Total
-		day.Tools[toolKind(g.Client)] += g.Total
+		day.add(g.Client, g.Total)
 		days[at] = day
 	}
-	first, _ := v.chart()
-	if from := today.AddDate(0, 0, overviewHistoryOffset); from.Before(first) {
-		first = from
-	}
+	first := index.MidnightAfter(today, overviewHistoryOffset)
 	for at := range days {
 		if at.Before(first) {
 			first = at
 		}
 	}
-	for at := first; !at.After(today); at = at.AddDate(0, 0, 1) {
+	for at := first; !at.After(today); at = index.MidnightAfter(at, 1) {
 		day := days[at]
 		day.At = at
 		v.Days = append(v.Days, day)

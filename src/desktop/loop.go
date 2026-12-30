@@ -17,17 +17,15 @@ import (
 )
 
 const (
-	quotaQueue       = 8
-	actionQueue      = 8
+	quotaQueue       = 16
 	fastCooldown     = time.Second
 	slowCooldown     = 3 * time.Second
 	hiddenCooldown   = 10 * time.Second
-	queryShare       = 10 // a query may fill a tenth of the time
+	queryShare       = 25 // a query may fill a twenty-fifth of the time
 	secondsPerMinute = 60
 )
 
 type loop struct {
-	dir           string
 	writer        *index.Store
 	reader        *index.Store
 	rest          rest
@@ -41,16 +39,19 @@ type loop struct {
 	quotaDone     chan struct{}
 	quotaResult   <-chan struct{}
 	quotaActions  chan index.QuotaAction
-	acts          chan func() bool // what the window asks for; true queries at once
+	acts          *actions // what the window asks for; true queries at once
+	refresh       refresher
+	settings      settings
+	beside        sync.WaitGroup // what runs beside the loop until it ends
+	drawn         *index.Request // what the window shows, nil if that is not of the open page
 	started       time.Time
-	login         loginItem
-	unsaved       string   // what the last change of a setting ran into
 	fresh         []string // what this visit of the configuration page has shown for the first time
 	met           []string // what any visit has shown for the first time
-	quotaFailed   bool
 	minimized     bool
 	sel           pages.Selection
 	report        index.Report
+	leads         map[string]pages.Destination // of the notices so far, by their IDs
+	learn         func(map[string]pages.Destination)
 	queried       time.Duration // what the last query took
 	cooldownTimer *time.Timer
 	cooldown      <-chan time.Time
@@ -61,6 +62,7 @@ type channels struct {
 	mute       <-chan string
 	visibility <-chan bool
 	show       func(*pages.Screen)
+	learn      func(map[string]pages.Destination) // where each notice leads, by its ID
 	login      loginItem
 }
 
@@ -83,7 +85,7 @@ func follow(ctx context.Context, dir string, roots []index.Root, ch channels) er
 	}
 	defer func() { _ = reader.Close() }()
 	d := newLoop(writer, reader, ch)
-	d.dir = dir
+	d.settings.dir = dir
 	stopWorkers := d.startWorkers(ctx, roots)
 	defer stopWorkers()
 	return d.run(ctx)
@@ -102,13 +104,15 @@ func newLoop(writer, reader *index.Store, ch channels) *loop {
 		mute:          ch.mute,
 		visibility:    ch.visibility,
 		show:          ch.show,
-		login:         ch.login,
+		learn:         ch.learn,
+		settings:      settings{login: ch.login},
 		updated:       make(chan struct{}, 1),
 		result:        make(chan error, 1),
 		quotaDone:     quotaDone,
 		quotaResult:   quotaDone,
 		quotaActions:  make(chan index.QuotaAction, quotaQueue),
-		acts:          make(chan func() bool, actionQueue),
+		acts:          newActions(),
+		refresh:       newRefresher(quotaDone),
 		started:       time.Now(),
 		cooldownTimer: timer,
 	}
@@ -120,11 +124,13 @@ func (d *loop) startWorkers(ctx context.Context, roots []index.Root) func() {
 	notify := func() { sendNonBlocking(d.updated, struct{}{}) }
 	go func() {
 		defer close(d.result)
-		d.result <- d.writer.Observe(run, roots, localReady, nil, notify)
+		defer close(d.refresh.observeDone)
+		d.result <- d.writer.Observe(run, roots, localReady, d.refresh.observeRefresh, notify)
 	}()
-	var beside sync.WaitGroup
-	beside.Go(func() { d.rest.follow(run, localReady) })
-	beside.Go(func() { serve(run, d.writer, d.seen) })
+	d.beside.Go(func() { d.rest.follow(run, localReady) })
+	d.beside.Go(func() { serve(run, d.writer, d.seen) })
+	d.beside.Go(func() { _ = d.writer.RunAdapters(run, localReady, notify) }) // without it, only the adapters stand still
+	d.refresh.readAll = func(quotaDone <-chan struct{}) { d.beside.Go(func() { d.refresh.readAgain(run, quotaDone) }) }
 	go func() {
 		defer close(d.quotaDone)
 		_ = d.writer.ObserveQuota(run, roots, d.quotaActions, localReady, notify)
@@ -132,7 +138,7 @@ func (d *loop) startWorkers(ctx context.Context, roots []index.Root) func() {
 	return func() {
 		d.cooldownTimer.Stop()
 		stop()
-		beside.Wait()
+		d.beside.Wait()
 		<-d.quotaDone
 		for err := range d.result {
 			_ = err
@@ -162,15 +168,25 @@ func (d *loop) stepEvent(ctx context.Context) (bool, error) {
 	if d.cooldown != nil {
 		changes = nil
 	}
+	quotaOut, quotaNext := d.refresh.nextQuota(d.quotaActions)
 	select {
 	case <-ctx.Done():
 		return false, ctx.Err()
-	case act := <-d.acts:
+	case quotaOut <- quotaNext:
+		d.refresh.sentQuota()
+		return false, nil
+	case <-d.acts.ready:
 		d.cooldown = nil // whoever asked waits for the result
-		return act(), nil
+		if act := d.acts.pop(); act != nil {
+			return act(), nil
+		}
+		return false, nil
+	case <-d.refresh.done:
+		d.endRefresh()
+		return true, nil
 	case <-d.quotaResult:
 		d.quotaResult = nil
-		d.quotaFailed = true
+		d.refresh.failQuotas()
 		return true, nil
 	case err := <-d.result:
 		return false, err
@@ -178,14 +194,14 @@ func (d *loop) stepEvent(ctx context.Context) (bool, error) {
 		d.minimized = minimized
 		if minimized {
 			d.rest.tell(ctx, (*index.Store).Rest)
-			d.report = index.Report{}
+			d.report, d.drawn = index.Report{}, nil
 			debug.FreeOSMemory()
 			return false, nil
 		}
 		d.rest.tell(ctx, (*index.Store).Wake)
 		return true, nil
 	case sel := <-d.navigate:
-		d.sel = sel
+		d.open(sel)
 		return true, nil
 	case key := <-d.mute:
 		return true, d.claimManualMute(ctx, key)
@@ -195,6 +211,29 @@ func (d *loop) stepEvent(ctx context.Context) (bool, error) {
 	case <-changes:
 		return true, nil
 	}
+}
+
+func (d *loop) open(sel pages.Selection) { d.sel, d.drawn = sel, nil }
+
+// beginRefresh reads the logs and asks for the quotas anew, unless that is
+// under way. It runs on the loop in the order the window asked. A quota switch
+// that was pressed before it takes effect first, see index.Store.SwitchQuota.
+func (d *loop) beginRefresh() bool {
+	if !d.refresh.start() {
+		return false
+	}
+	d.cooldown = nil
+	if d.minimized || d.drawn == nil {
+		return !d.minimized
+	}
+	d.emitScreen(*d.drawn)
+	return false
+}
+
+// endRefresh lets the result in.
+func (d *loop) endRefresh() {
+	d.refresh.finish()
+	d.cooldown = nil
 }
 
 func (d *loop) claimManualMute(ctx context.Context, key string) error {
@@ -217,11 +256,13 @@ func (d *loop) queryAndRender(ctx context.Context) error {
 		began := time.Now()
 		q, r, ok, err = d.loadScreenReport(run)
 		d.queried = time.Since(began)
-	}, func(sel pages.Selection) { d.sel = sel })
+	}, d.open)
 	if err != nil || !ok {
 		return err
 	}
 	d.report = r
+	pages.UseCatalog(r.Catalog) // a notice names a subscription, also while no page is drawn
+	d.tellLeads()
 	if err = notifyCredits(ctx, d.writer, d.report, d.started, q.Now); err != nil {
 		return err
 	}
@@ -230,6 +271,7 @@ func (d *loop) queryAndRender(ctx context.Context) error {
 	}
 	if !d.minimized {
 		d.meet()
+		d.drawn = &q
 		d.emitScreen(q)
 	}
 	d.cooldownTimer.Stop()
@@ -266,15 +308,15 @@ func (d *loop) notifyWindowAlerts(ctx context.Context, now time.Time) error {
 			continue
 		}
 		d.report.Windows[i].Muted = true
-		d.postWindowNotification(ctx, w, now)
+		postWindowNotification(ctx, d.report, w, now)
 	}
 	return nil
 }
 
-func (d *loop) postWindowNotification(ctx context.Context, w meter.Window, now time.Time) {
-	title := pages.SubscriptionName(w.Subscription) + " · " + pages.AccountName(w.Account, d.report.Aliases) + pages.Say(" 额度可能提前用完", ": quota may run out early")
-	body := fmt.Sprintf(pages.Say("预计 %s 用完，%s 重置，期间约有 %d 分钟没有可用额度。", "It may run out at %s and resets at %s, which leaves %d min without quota."), w.Exhaust.Local().Format("15:04"), w.Reset.Local().Format("15:04"), w.GapSeconds/secondsPerMinute)
-	body += creditHint(d.report, w, now)
+func postWindowNotification(ctx context.Context, r index.Report, w meter.Window, now time.Time) {
+	title := pages.SubscriptionName(w.Subscription) + " · " + pages.AccountName(w.Account, r.Aliases) + pages.Say(" 额度可能提前用完", ": quota may run out early")
+	body := fmt.Sprintf(pages.Say("预计 %s 用完，%s 重置，期间约有 %d 分钟没有可用额度。", "It may run out %s and resets %s, leaving a gap of about %d min."), pages.QuotaMoment(*w.Exhaust, now), pages.QuotaMoment(w.Reset, now), w.GapSeconds/secondsPerMinute)
+	body += creditHint(r, w, now)
 	mygo.RunOnMain(func() {
 		if ctx.Err() == nil {
 			_ = mygo.NewNotification(mygo.NotificationOptions{ID: w.Key, Title: title, Body: body}).Show()
@@ -300,55 +342,19 @@ func (d *loop) meet() {
 func (d *loop) emitScreen(q index.Request) {
 	v := pages.NewScreen(d.sel, d.report, q.Now)
 	v.Fresh = slices.Clone(d.fresh)
-	if d.quotaFailed {
+	v.Refreshing, v.Refresh = d.refresh.active, func() { d.acts.push(d.beginRefresh) }
+	if d.refresh.quotaFailed {
 		v.Broken = pages.Say("额度查询已暂停，请检查数据目录和磁盘空间，然后重新启动 Tokenbit。", "Quota checks are paused. Check the local storage, then open the app again.")
 		v.Notice = v.Broken
 	}
 	if d.sel.Page == "config" {
-		d.configure(v)
+		d.settings.apply(v, d.report, d.acts, d.writer.SwitchQuota)
+	} else if d.sel.Page == "" && !d.refresh.quotaFailed && len(v.Windows) == 0 && len(v.Observations) == 0 {
+		v.GoKeys = pages.GoKeys()
+		bindQuota(v, d.acts, d.writer.SwitchQuota)
 	}
 	if d.show != nil {
 		d.show(v)
-	}
-}
-
-// configure gives the configuration page the settings of now, which the index
-// only gets with its next scan, and the ways to change them.
-func (d *loop) configure(v *pages.Screen) {
-	v.Settings, v.GoKeys = d.report.Settings, pages.GoKeys()
-	if now, err := meter.ReadPreferences(d.dir); err == nil {
-		v.Settings = now
-	}
-	if d.unsaved != "" {
-		v.Broken = d.unsaved
-	}
-	v.QuotaAction = func(action index.QuotaAction) {
-		sendNonBlocking(d.acts, func() bool {
-			sendNonBlocking(d.quotaActions, action)
-			return false // the query runner reports when it took the change
-		})
-	}
-	v.SaveNotices = func(change func(*meter.Notices)) {
-		sendNonBlocking(d.acts, func() bool {
-			d.unsaved = ""
-			if meter.SaveNotices(d.dir, change) != nil {
-				d.unsaved = pages.Say("保存失败，请检查 Tokenbit 的设置文件", "Not saved. Check the settings file of Tokenbit.")
-			}
-			return true
-		})
-	}
-	if d.login.on == nil {
-		return
-	}
-	v.AtLogin = d.login.on()
-	v.SetAtLogin = func(on bool) {
-		sendNonBlocking(d.acts, func() bool {
-			d.unsaved = ""
-			if d.login.set(on) != nil {
-				d.unsaved = pages.Say("修改失败，请在系统设置的「登录项」中更改", "Not changed. Change it in System Settings, under Login Items.")
-			}
-			return true
-		})
 	}
 }
 

@@ -23,9 +23,11 @@ const (
 	signCheck    = "quota_check"   // the owner lets its quota be checked
 	signReading  = "quota_reading" // a tool wrote down its quota
 	signUsage    = "usage"         // a tool worked through a connection that usually belongs to it
+
+	signAdapter = "adapter_discovery" // an adapter saw a login or a setting of it
 )
 
-var signOrder = []string{signRecorded, signCheck, signReading, signUsage}
+var signOrder = []string{signRecorded, signCheck, signReading, signUsage, signAdapter}
 
 // Use is when a tool last worked through one of its connections.
 type Use struct {
@@ -132,9 +134,21 @@ func (f finder) recorded(p meter.Preferences) {
 	}
 }
 
+// hinted counts what an adapter saw for as long as any other sign, from the time
+// that it names or else from its last look.
+func (f finder) hinted(v extHint) {
+	at := v.last
+	if at.IsZero() || at.After(v.scanned) {
+		at = v.scanned
+	}
+	if !at.IsZero() {
+		f.add(v.subscription, signAdapter, at)
+	}
+}
+
 // find lists the subscriptions from what the index holds already.
 func (r *Report) find(p meter.Preferences, now time.Time) {
-	f := finder{now: now, subs: map[string]*Found{}}
+	f, catalog := finder{now: now, subs: map[string]*Found{}}, r.Catalog.OrBuiltin()
 	f.recorded(p)
 	for _, v := range r.Quota {
 		if v.Enabled {
@@ -144,8 +158,14 @@ func (r *Report) find(p meter.Preferences, now time.Time) {
 	for _, v := range r.Windows {
 		f.add(v.Subscription, signReading, v.AsOf)
 	}
+	for _, v := range r.Observations {
+		f.add(v.Subscription, signReading, v.AsOf)
+	}
 	for _, v := range r.Used {
-		f.add(Candidate(v.Client, v.Connection), signUsage, v.Last)
+		f.add(catalog.Candidate(v.Client, cmp.Or(v.Connection, defaultConnection)), signUsage, v.Last)
+	}
+	for _, v := range r.hinted {
+		f.hinted(v)
 	}
 	r.Found = make([]Found, 0, len(f.subs))
 	for _, one := range f.subs {
@@ -155,18 +175,8 @@ func (r *Report) find(p meter.Preferences, now time.Time) {
 		r.Found = append(r.Found, *one)
 	}
 	slices.SortFunc(r.Found, func(a, b Found) int {
-		return cmp.Or(cmp.Compare(candidateRank(a.Subscription), candidateRank(b.Subscription)), cmp.Compare(a.Subscription, b.Subscription))
+		return cmp.Or(cmp.Compare(catalog.CandidateRank(a.Subscription), catalog.CandidateRank(b.Subscription)), cmp.Compare(a.Subscription, b.Subscription))
 	})
-}
-
-// candidateRank keeps the subscriptions in one order, whatever is found.
-func candidateRank(subscription string) int {
-	for i, c := range candidates {
-		if c.subscription == subscription {
-			return i
-		}
-	}
-	return len(candidates)
 }
 
 type connectionKey struct{ client, connection string }
@@ -179,7 +189,7 @@ func (u *uses) note(client, connection string, at time.Time) {
 	if *u == nil {
 		*u = uses{}
 	}
-	key := connectionKey{client, connection}
+	key := connectionKey{client, cmp.Or(connection, defaultConnection)}
 	if at.After((*u)[key]) {
 		(*u)[key] = at
 	}
@@ -196,28 +206,53 @@ func (u uses) list() []Use {
 	return out
 }
 
+func usesOf(list []Use) uses {
+	u := uses{}
+	for _, v := range list {
+		u.note(v.Client, v.Connection, v.Last)
+	}
+	return u
+}
+
+// hasUnnamedUse reports a list of an older version, which left the connection
+// of Claude Code empty whatever it was.
+func hasUnnamedUse(list []Use) bool {
+	return slices.ContainsFunc(list, func(v Use) bool { return v.Connection == "" })
+}
+
 // loadUses takes them from the last scan, or from the requests where an older
 // version did that scan.
 func (s *Store) loadUses(ctx context.Context, last []Use) (uses, error) {
+	if last == nil || hasUnnamedUse(last) {
+		return connectionUses(ctx, s.db)
+	}
+	return usesOf(last), nil
+}
+
+// It goes from one connection to the next through the index ledger_use. To read
+// the whole ledger would cost too much in each commit of a first reading.
+const nextUseSQL = `SELECT client,connection,stamp FROM ledger WHERE client||'|'||connection>?
+ ORDER BY client||'|'||connection,stamp DESC LIMIT 1`
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// connectionUses finds the latest request of each connection in the ledger.
+func connectionUses(ctx context.Context, db rowQuerier) (uses, error) {
 	u := uses{}
-	for _, v := range last {
-		u.note(v.Client, v.Connection, v.Last)
-	}
-	if last != nil {
-		return u, nil
-	}
-	rows, err := s.db.QueryContext(ctx, "SELECT client,connection,max(stamp) FROM facts GROUP BY client,connection")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
+	var last string
+	for {
 		var client, connection string
 		var stamp int64
-		if err := rows.Scan(&client, &connection, &stamp); err != nil {
+		err := db.QueryRowContext(ctx, nextUseSQL, last).Scan(&client, &connection, &stamp)
+		if errors.Is(err, sql.ErrNoRows) {
+			return u, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 		u.note(client, connection, time.UnixMilli(stamp).UTC())
+		last = client + "|" + connection
 	}
-	return u, rows.Err()
 }

@@ -17,39 +17,47 @@
 |:---:|:---:|:---:|:---:|
 | 不依赖 cgo，不内嵌浏览器 | 常驻菜单栏时的内存 | 工具空闲时的 CPU | 安装包大小 |
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-zh.png"><img src="docs/pictures/tour-zh.gif" alt="界面演示：总览、模型分析、速度、周期账本、报告、配置和单个订阅" width="900"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/pictures/overview-zh.png"><img src="docs/pictures/tour-zh.gif" alt="界面演示：总览、模型分析、速度、订阅账本、报告、配置和单个订阅" width="900"></picture>
 
 </div>
 
-Tokenbit 是一款 AI 用量监控工具，支持 macOS 和 Windows。它读取 Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 保存在本地的日志，汇总各订阅的剩余额度、Token 用量、等价估值，以及各模型的输出速度。等价估值是指同样的 Token 按 API 价格折算的费用。
+Tokenbit 是一款 AI 用量监控工具，支持 macOS 和 Windows。它读取 Claude Code、Codex、Antigravity、Gemini CLI 和 OpenCode 保存在本地的日志，汇总各订阅的剩余额度、Token 用量、等价估值，以及各模型的输出速度，并按当前用量预测额度何时用完。等价估值是指同样的 Token 按 API 价格折算的费用。
 
-Tokenbit 以只读方式访问这些数据，不会修改工具的任何文件，也不需要注册账号。你也可以[让 Agent 查询](#让-agent-查询)同样的数据。
+一个程序同时提供两种入口：窗口和菜单栏供你查看，命令行供 [Agent 查询](#让-agent-查询)，两边的数据相同。Tokenbit 以只读方式访问日志，不会修改工具的任何文件，也不需要注册账号。
 
-## 占用低，更新快
+## 实测占用
 
 Tokenbit 完全使用 **Go** 编写，不依赖 cgo。界面由 [MyGo](https://github.com/egoist/mygo) 直接绘制，不内嵌浏览器。
 
-| 指标 | 实测结果 |
+| 占用 | 实测结果 |
 |---|---|
 | 安装包 | macOS 14 MB，Windows 8 MB |
+| 安装后 | macOS 42 MB，同时支持 Apple 芯片和 Intel 芯片 |
 | 内存 | macOS 关闭窗口后不到 100 MB，Windows 打开窗口时不到 200 MB |
 | CPU | 在 macOS 上，各工具空闲时不到单个核心的 1% |
+| 进程 | 1 个；查询额度时可能短暂启动对应工具的命令 |
+| 磁盘 | 每 1,000 次请求约 3.3 MB |
+
+内存和 CPU 在每个版本发布前都会重新实测，环境为全新的 macOS 和 Windows 系统，数据为示例日志。首次启动时需要读取全部历史日志，CPU 和内存占用会暂时升高，其中内存要到退出 Tokenbit 后才会完全释放。
+
+**重度使用时**占用同样不高。在一台已有 27 万次请求记录、多个 Agent 同时运行的 Mac 上，打开窗口后的每次采样中，CPU 占用都不到单个核心的 10%，内存都不到 200 MB。窗口被完全遮挡时，后台刷新会自动放缓。
+
+| 更新速度 | |
+|---|---|
 | Token 和估值 | 工具写入日志后，几秒内更新 |
 | 额度 | 开启查询后约每 4 分钟更新一次；剩余不足 10% 或临近重置时，每分钟更新一次 |
-| Claude 额度 | Claude Code 提供新数据后半分钟内更新，仅在使用 Claude Code 期间才有新数据 |
-
-以上结果使用示例日志测得。首次启动时需要读取全部历史日志，CPU 和内存占用会暂时升高，其中内存要到退出 Tokenbit 后才会完全释放。
+| Claude 额度 | Claude Code 提供新数据后半分钟内更新；在 macOS 上，如果没有新读数，Tokenbit 会主动向 Claude Code 查询 |
+| Agent 查询 | 应用运行时，0.5 秒内返回额度；应用未运行时也能查询 |
 
 ## 功能
 
 | 页面 | 内容 |
 |---|---|
-| **总览** | 各订阅的剩余额度、当日用量，以及近一年的活跃度 |
-| **模型分析** | 各模型每天的 Token 用量、等价估值、缓存命中和输出 |
-| **速度** | 各模型每秒输出的 Token 数，根据日志中的时间戳计算 |
-| **周期账本** | 每个订阅按 API 价格折算的总价值，以及本周期已使用的部分 |
+| **总览** | 所选时段的用量与趋势、近一年的活跃度，以及当前剩余额度 |
+| **模型分析** | 各模型每天的 Token 用量、等价估值、缓存命中和输出，以及每秒输出的 Token 数 |
+| **订阅账本** | 每个订阅按 API 价格折算的总价值，以及本期已使用的部分 |
 | **报告** | 本周与上周同期的对比 |
-| **单个订阅** | 该订阅的额度、估值和各模型用量 |
+| **单个订阅** | 各窗口的剩余额度与建议用量、本轮和上一轮的逐小时用量、模型明细和账期估值 |
 
 使用 AI 工具期间，窗口中的数据会自动更新。如果某项额度按当前速度会在重置前用完，它会显示为琥珀色，Tokenbit 也可以发送系统通知。
 
@@ -82,7 +90,7 @@ Tokenbit 完全使用 **Go** 编写，不依赖 cgo。界面由 [MyGo](https://g
 | 工具 | 用量 | 额度 |
 |---|---|---|
 | Codex | 会话日志 | 会话日志，或使用 Codex 的登录信息查询（macOS） |
-| Claude Code | 会话日志 | 状态栏数据（[接入方法](GUIDE_CN.md#claude-code)） |
+| Claude Code | 会话日志 | Claude Code 保存的读数或状态栏数据，或使用它的命令行查询（macOS）（[接入方法](GUIDE_CN.md#claude-code)） |
 | Antigravity | 桌面应用和命令行工具的会话记录 | 使用命令行工具的登录信息查询（macOS） |
 | OpenCode | 本地数据库 | 使用 OpenCode Go 的密钥查询 |
 | Gemini CLI | 会话日志 | 暂不支持 |

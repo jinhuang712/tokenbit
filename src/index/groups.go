@@ -44,7 +44,7 @@ const sessionGroupDims = `CASE WHEN min(profile)=max(profile) THEN min(profile) 
 	`CASE WHEN min(connection)=max(connection) THEN min(connection) ELSE 'multiple' END,`
 
 // priceKey is meter.Relabel, in SQL.
-const priceKey = "CASE WHEN price GLOB '" + meter.CatalogPrefix + "*' THEN '" + meter.Catalog + "'||substr(price,1+length('" + meter.Catalog + "')) ELSE price END"
+const priceKey = "CASE WHEN price GLOB '" + meter.CatalogPrefix + "*' THEN '" + meter.PriceCatalog + "'||substr(price,1+length('" + meter.PriceCatalog + "')) ELSE price END"
 
 func groupedKeyExpr(group string) (string, error) {
 	switch group {
@@ -66,6 +66,21 @@ func groupedKeyExpr(group string) (string, error) {
 	}
 }
 
+// summaryColumns are the sums of a Summary, in the order of its places.
+const summaryColumns = `sum(measured),count(*)-sum(measured),sum(input),sum(cached*comparable),sum(written),sum(output),sum(reasoning),sum(total),
+ sum(comparable),sum(input*comparable),count(nano),coalesce(sum(nano),0),sum(measured*(subscription='unknown')),
+ sum(CASE WHEN measured AND account!='unknown' THEN total ELSE 0 END),
+ sum(CASE WHEN measured AND account='unknown' AND account_basis LIKE 'conflicting_%' THEN total ELSE 0 END),
+ sum(measured*(account='unknown'))`
+
+// places are where a row of summaryColumns goes.
+func (s *Summary) places() []any {
+	return []any{
+		&s.Count, &s.Activity, &s.Input, &s.Cached, &s.Written, &s.Output, &s.Reasoning, &s.Total,
+		&s.Comparable, &s.Denominator, &s.Priced, &s.Nano, &s.Unassigned, &s.Attributed, &s.Ambiguous, &s.UnassignedRequests,
+	}
+}
+
 func groupedContext(ctx context.Context, tx *sql.Tx, f Filter) ([]Group, Summary, error) {
 	var total Summary
 	key, dims, groupClause, err := groupedQueryParts(f.Group)
@@ -78,11 +93,7 @@ func groupedContext(ctx context.Context, tx *sql.Tx, f Filter) ([]Group, Summary
 	b.WriteString(key)
 	b.WriteString(" AS bucket,")
 	b.WriteString(dims)
-	b.WriteString(`max(stamp),sum(measured),count(*)-sum(measured),sum(input),sum(cached*comparable),sum(written),sum(output),sum(reasoning),sum(total),
- sum(comparable),sum(input*comparable),count(nano),coalesce(sum(nano),0),sum(measured*(subscription='unknown')),
- sum(CASE WHEN measured AND account!='unknown' THEN total ELSE 0 END),
- sum(CASE WHEN measured AND account='unknown' AND account_basis LIKE 'conflicting_%' THEN total ELSE 0 END),
- sum(measured*(account='unknown')) FROM ledger`)
+	b.WriteString("max(stamp)," + summaryColumns + " FROM ledger")
 	b.WriteString(clause)
 	b.WriteString(groupClause)
 	rows, err := tx.QueryContext(ctx, b.String(), args...)
@@ -100,7 +111,8 @@ func scanGroupedRows(rows *sql.Rows, group string) ([]Group, Summary, error) {
 	for rows.Next() {
 		var g Group
 		var stamp int64
-		if err := rows.Scan(&g.Key, &g.Profile, &g.Creator, &g.Client, &g.Provider, &g.Account, &g.Project, &g.Model, &g.Subscription, &g.Connection, &stamp, &g.Count, &g.Activity, &g.Input, &g.Cached, &g.Written, &g.Output, &g.Reasoning, &g.Total, &g.Comparable, &g.Denominator, &g.Priced, &g.Nano, &g.Unassigned, &g.Attributed, &g.Ambiguous, &g.UnassignedRequests); err != nil {
+		into := append([]any{&g.Key, &g.Profile, &g.Creator, &g.Client, &g.Provider, &g.Account, &g.Project, &g.Model, &g.Subscription, &g.Connection, &stamp}, g.places()...)
+		if err := rows.Scan(into...); err != nil {
 			return nil, total, err
 		}
 		if group == "session" {

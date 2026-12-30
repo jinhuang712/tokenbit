@@ -106,7 +106,7 @@ func (f *film) toTheEnd() {
 	aside := ui.Point{X: WindowWidth - 8, Y: WindowHeight / 2} // where there is nothing to point at
 	pull := func(by float32) { f.Wheel(aside, 0, by, true, 0) }
 	quotas := func() float32 {
-		at, ok := f.Find(Say("订阅额度", "Quotas"))
+		at, ok := f.Find(Say("当前额度", "Current quotas"))
 		if !ok {
 			f.t.Fatal("no quotas")
 		}
@@ -168,6 +168,7 @@ func TestFilms(t *testing.T) {
 // they are asked for.
 func openFilm(t *testing.T, name string, first *Screen, page func(Selection) *Screen) (*film, *Gate) {
 	t.Helper()
+	stillLogo(t)
 	var gate *Gate
 	gate = NewGate(func(sel Selection) { gate.Arrive(page(sel)) })
 	gate.want = first.Select
@@ -190,8 +191,8 @@ func filmTour(t *testing.T, db *index.Store) {
 	f.run(tourStay)
 	f.toTheEnd()
 	for _, stop := range []string{
-		Say("模型分析", "Models"), Say("速度", "Speed"), Say("周期账本", "Billing cycles"), Say("报告", "Report"),
-		Say("配置", "Settings"), "Claude", "Claude", // the second press leaves its page
+		Say("模型分析", "Models"), Say("速度", "Speed"), Say("订阅账本", "Plan value"), Say("报告", "Report"),
+		Say("配置", "Settings"), "Claude", Say("总览", "Overview"),
 	} {
 		f.click(stop)
 		f.MoveTo(ui.Point{})
@@ -207,7 +208,7 @@ func filmOverview(t *testing.T, db *index.Store) {
 		f.run(1800 * time.Millisecond)
 	}
 	f.toTheEnd()
-	for _, period := range []string{Say("7 天", "7 days"), Say("账期", "Cycle"), Say("今天", "Today")} {
+	for _, period := range []string{Say("近 7 天", "Last 7 days"), Say("账期", "Billing"), Say("今天", "Today")} {
 		f.click(period)
 		f.run(2 * time.Second)
 	}
@@ -231,7 +232,7 @@ func filmMenuBar(t *testing.T, db *index.Store) {
 	view := ui.NewSignal(workGoesOn(t, db, 90*time.Minute))
 	f := newFilm(t, "menu-bar", ui.NewTesterWith(func() {
 		ui.Dynamic(func() { Glance(view.Get(), "", func() {}) })
-	}, GlanceWidth, 458, ui.TesterOptions{Now: pictureTime}))
+	}, GlanceWidth, glanceSample, ui.TesterOptions{Now: pictureTime}))
 	f.run(1200 * time.Millisecond)
 	for _, ago := range []time.Duration{time.Hour, 30 * time.Minute, 0} {
 		view.Set(workGoesOn(t, db, ago))

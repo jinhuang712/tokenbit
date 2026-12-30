@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,9 @@ import (
 // does not exist, read and drawn as any others. To make them:
 //
 //	env TOKENBIT_PICTURES=FOLDER go test -tags mygo_nowebview -run TestPictures ./src/pages
+
+// glanceSample is the height of the panel with every quota of the sample.
+const glanceSample = 676
 
 var pictureTime = time.Date(2026, 12, 22, 16, 40, 0, 0, time.Local)
 
@@ -76,11 +80,16 @@ func samplePage(t *testing.T, db *index.Store, sel Selection) *Screen {
 }
 
 func TestPictures(t *testing.T) {
+	stillLogo(t)
 	db, at := sampleIndex(t), ui.TesterOptions{Now: pictureTime}
+	accounts := samplePage(t, db, Selection{}).accountNames("claude")
+	if accounts.common != 1 {
+		t.Fatalf("sample has %d Claude accounts", accounts.common)
+	}
 	pages := map[string]Selection{
-		"overview": {}, "month": {Period: periodMonth}, "claude": {Period: "7d", Subscription: "claude"},
+		"overview": {}, "month": {Period: periodMonth}, "claude": {Period: "7d", Subscription: "claude", Account: accounts.ids[0]},
 		"models": {Page: "models", Period: "7d"}, "speed": {Page: "models", Period: "7d", View: viewSpeed},
-		"cycles": {Page: "economics"}, "report": {Page: "report"}, "settings": {Page: "config"},
+		"plan-value": {Page: "economics"}, "report": {Page: "report"}, "settings": {Page: "config"},
 	}
 	for _, language := range []string{"en", "zh"} {
 		inEnglish.Store(language == "en")
@@ -100,15 +109,19 @@ func TestPictures(t *testing.T) {
 			full.SetTitleBar(macButtons.room())
 			picture(t, name+"-"+language, full, macButtons.room())
 			checkSmallest(t, name+", "+language, v)
+			checkWide(t, name+", "+language, v)
 		}
 		// The fullest line at the top: a range of its own, two notes and two switches.
 		full := samplePage(t, db, Selection{Page: "models", Subscription: "claude", Period: periodCustom, From: -40 * secondsPerHour, Until: -3 * secondsPerHour})
 		full.Notice, full.Total.Unbound = "a gap", 1
 		checkSmallest(t, "a full line at the top, "+language, full)
 		v := samplePage(t, db, Selection{})
+		if end := panelEnd(t, openGlance(t, v, 2*glanceSample)); !nearPt(end, glanceSample) {
+			t.Errorf("the panel of the sample is %v high, not %v", end, glanceSample)
+		}
 		picture(t, "menu-bar-"+language, ui.NewTesterWith(func() {
 			Glance(v, "", func() {})
-		}, GlanceWidth, 458, at), ui.TitleBar{})
+		}, GlanceWidth, glanceSample, at), ui.TitleBar{})
 	}
 	inEnglish.Store(false)
 }
@@ -148,8 +161,17 @@ func checkSmallest(t *testing.T, page string, v *Screen) {
 // window, that run into its edge, and lines at the top that broke in two.
 func checkTexts(t *testing.T, page string, tt *ui.Tester, buttons ui.TitleBar) {
 	t.Helper()
-	const edge = 20
-	wide := float32(tt.Image().Bounds().Dx())
+	checkZoomedTexts(t, page, tt, buttons, 1)
+}
+
+// checkZoomedTexts does it for pages at a zoom, whose texts are as much larger
+// in the window, unlike its buttons.
+func checkZoomedTexts(t *testing.T, page string, tt *ui.Tester, buttons ui.TitleBar, zoom float32) {
+	t.Helper()
+	edge, wide := 20*zoom, float32(tt.Image().Bounds().Dx())
+	if wide == GlanceWidth {
+		edge = glancePad
+	}
 	taken := []spot{
 		{"the buttons at the left", ui.Rect{W: buttons.Left, H: buttons.Bottom}},
 		{"the buttons at the right", ui.Rect{X: wide - buttons.Right, W: buttons.Right, H: buttons.Bottom}},
@@ -159,10 +181,11 @@ func checkTexts(t *testing.T, page string, tt *ui.Tester, buttons ui.TitleBar) {
 			continue
 		}
 		text := spot{a.Name, a.Bounds}
-		if a.Role == ui.RoleText && (text.X < 0 || text.X+text.W > wide-edge) {
+		// The sum of a text that ends at the edge may round up by one step.
+		if a.Role == ui.RoleText && (text.X < 0 || text.X+text.W > math.Nextafter32(wide-edge, wide)) {
 			t.Errorf("%s: %q runs into the edge", page, text.name)
 		}
-		if text.Y < buttons.Height && text.H > pnBarHeight {
+		if text.Y < min(buttons.Height, Band*zoom) && text.H > pnBarHeight*zoom {
 			t.Errorf("%s: %q breaks in two", page, text.name)
 		}
 		for _, other := range taken {

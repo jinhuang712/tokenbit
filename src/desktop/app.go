@@ -19,6 +19,7 @@ import (
 const (
 	muteQueue    = 4
 	shutdownWait = 3 * time.Second
+	windowKey    = "main" // under which MyGo remembers the place of the window
 )
 
 // Run shows Tokenbit until the user quits it.
@@ -39,13 +40,20 @@ func Run() error {
 	defer cancel()
 	done := make(chan struct{})
 	var started atomic.Bool
+	// The click that launched the app can arrive before the desk exists.
+	var opening string
+	stop := mygo.App.OnNotificationClick(func(id string) { opening = id })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { cancel() })
 	mygo.App.OnQuit(func() { cancel() })
 	mygo.App.WhenReady(func() {
 		started.Store(true)
 		pages.ChooseLanguage()
 		mygo.Theme.SetSource(mygo.ThemeDark) // the window has one look, and its buttons and menus go with it
+		stop()
 		d := newDesk(dir)
+		if opening != "" {
+			d.answer(opening)
+		}
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { d.end() })
 		go func() {
 			defer close(done)
@@ -72,10 +80,15 @@ type desk struct {
 	navigate chan pages.Selection
 	mute     chan string
 	hidden   chan bool // whether the main window is out of sight
+	sight    *sight    // which tells of it
 	login    loginItem
-	window   *mygo.Window // nil while it is closed
-	bar      *menuBar     // nil where the app ends with its window
-	deaf     []func()     // each ends one of the listeners below
+	zoom     *windowZoom
+	order    *pages.AccountOrder          // of the window and of the panel
+	window   *mygo.Window                 // nil while it is closed
+	bar      *menuBar                     // nil where the app ends with its window
+	leads    map[string]pages.Destination // of the notices by their IDs, nil until the first figures
+	awaited  string                       // a notice that was clicked before those
+	deaf     []func()                     // each ends one of the listeners below
 }
 
 func newDesk(dir string) *desk {
@@ -84,15 +97,18 @@ func newDesk(dir string) *desk {
 		navigate: make(chan pages.Selection, 1),
 		mute:     make(chan string, muteQueue),
 		hidden:   make(chan bool, 1),
+		zoom:     newWindowZoom(dir),
+		order:    newAccountOrder(dir),
 	}
+	d.sight = newSight(func(away bool) { sendLatest(d.hidden, away) })
 	d.gate = pages.NewGate(func(v pages.Selection) { sendLatest(d.navigate, v) })
 	if runtime.GOOS == "darwin" {
 		d.login = loginItem{on: mygo.App.OpenAtLogin, set: mygo.App.SetOpenAtLogin}
-		d.bar, _ = newMenuBar(dir, d.open, d.failure.Get) // without the icon the app ends with its window
+		d.bar, _ = newMenuBar(dir, pages.GlanceWays{Open: d.open, Lead: d.lead}, d.failure.Get, d.order) // without the icon the app ends with its window
 	}
 	d.deaf = []func(){
 		mygo.App.OnSecondInstance(func([]string, string) { d.open() }),
-		mygo.App.OnNotificationClick(func(string) { d.open() }),
+		mygo.App.OnNotificationClick(d.answer),
 		mygo.App.OnActivate(func(visible bool) {
 			if !visible {
 				d.open()
@@ -103,6 +119,7 @@ func newDesk(dir string) *desk {
 				mygo.App.Quit()
 			}
 		}),
+		mygo.Screen.OnDisplaysChanged(func() { d.zoom.settle(keepSize) }),
 	}
 	if d.bar != nil && mygo.App.WasOpenedAtLogin() {
 		d.leave()
@@ -124,19 +141,72 @@ func (d *desk) open() {
 	}
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 	room := mygo.Screen.PrimaryDisplay().WorkArea
+	least := d.zoom.firstLeast()
 	d.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: "Tokenbit", Width: fit(pages.WindowWidth, room.Width), Height: fit(pages.WindowHeight, room.Height),
-		MinWidth: fit(pages.Narrowest(runtime.GOOS), room.Width), MinHeight: fit(pages.MinHeight, room.Height), BackgroundColor: "#1f2632",
+		MinWidth: least.Width, MinHeight: least.Height, StateKey: windowKey, BackgroundColor: "#1f2632",
 		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: pages.Band,
 		TrafficLightPosition: &mygo.Point{X: pages.LightsLeft, Y: pages.LightsTop},
-		Content: ui.View(func() {
-			d.gate.Mount(func() { pages.Content(d.gate.View, d.failure, d.gate.Open, d.silence) })
-		}),
+		Content:              ui.View(d.view),
 	})
-	d.window.OnMinimize(func() { sendLatest(d.hidden, true) })
-	d.window.OnRestore(func() { sendLatest(d.hidden, false) })
+	d.window.OnMinimize(func() { d.sight.set(true) })
+	d.window.OnRestore(func() {
+		d.sight.set(false)
+		d.zoom.settle(mayGrow)
+	})
+	d.window.OnUnmaximize(d.zoom.freed)
+	d.window.OnLeaveFullScreen(d.zoom.freed)
+	d.window.OnResize(func() { d.zoom.settle(keepSize) })
+	d.window.OnMove(func() { d.zoom.settle(keepSize) }) // maybe to a smaller display
 	d.window.OnClosed(d.leave)
-	sendLatest(d.hidden, false)
+	d.sight.set(false)
+}
+
+// lead brings the main window to an account or to one of its windows, or to the
+// whole overview.
+func (d *desk) lead(to pages.Destination) {
+	d.awaited = ""
+	d.gate.Lead(to) // first, so that the window does not come up with another page
+	d.open()
+}
+
+// answer goes where a notice leads. An ID that nothing is known of leads to the
+// overview, for now where there are no figures yet.
+func (d *desk) answer(id string) {
+	d.lead(d.leads[id])
+	if d.leads == nil {
+		d.awaited = id
+	}
+}
+
+// learn takes in where the notices lead.
+func (d *desk) learn(leads map[string]pages.Destination) {
+	d.leads = leads
+	if to, ok := leads[d.awaited]; ok && d.window != nil {
+		d.gate.Lead(to)
+	}
+	d.awaited = ""
+}
+
+// choose goes to a page that the user picks in the window.
+func (d *desk) choose(sel pages.Selection) {
+	d.awaited = ""
+	d.gate.Unlead()
+	d.gate.Open(sel)
+}
+
+// view fills the main window. MyGo runs it once for each window, after open has
+// it, and figures that arrive later only make anew what is inside the gate.
+func (d *desk) view() {
+	d.zoom.mount(d.window)
+	d.sight.mount(d.gate.View.Get)
+	note := d.zoom.note.notice
+	d.gate.Mount(func() {
+		pages.ContentWindow(pages.Window{
+			View: d.gate.View, Failure: d.failure, Choose: d.choose, Silence: d.silence,
+			Order: d.order, Over: []func(){func() { pages.ZoomHUD(note) }},
+		})
+	})
 }
 
 // fit is a side of the window on a screen with that much room, which a
@@ -151,8 +221,10 @@ func fit(side, room int) int {
 // leave goes on without the main window, and without the icon in the Dock.
 func (d *desk) leave() {
 	d.window = nil
+	d.zoom.unmount()
 	d.gate.Forget()
-	sendLatest(d.hidden, true)
+	d.gate.Unlead()
+	d.sight.set(true)
 	if d.bar != nil {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	}
@@ -160,6 +232,7 @@ func (d *desk) leave() {
 
 // end takes the icon off the menu bar as the app quits.
 func (d *desk) end() {
+	d.zoom.unmount()
 	for _, stop := range d.deaf {
 		stop()
 	}
@@ -185,9 +258,17 @@ func (d *desk) watch(ctx context.Context, dir, home string) {
 				}
 			})
 		},
+		learn: func(leads map[string]pages.Destination) {
+			mygo.RunOnMain(func() {
+				if ctx.Err() == nil {
+					d.learn(leads)
+				}
+			})
+		},
 	})
 	if err != nil && ctx.Err() == nil {
 		mygo.RunOnMain(func() {
+			d.gate.Fail()
 			d.failure.Set(pages.Say("无法更新本地索引，请检查数据目录和磁盘空间。", "The local index cannot be updated. Check its folder and the disk space."))
 		})
 	}

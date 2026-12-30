@@ -3,6 +3,7 @@ package adapter
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -62,43 +63,65 @@ type claudeUsage struct {
 
 // Claude reads complete lines from a Claude Code transcript positioned at offset.
 func Claude(ctx context.Context, r io.Reader, offset, line int64) (meter.Batch, error) {
-	batch := meter.Batch{Offset: offset, Line: line}
-	indices := make(map[string]int)
-	var reasons []string
-	err := readChatLines(ctx, r, &batch, func(row []byte) {
-		var record claudeRecord
-		if err := json.Unmarshal(row, &record); err != nil {
-			batch.Gap("malformed_record")
-			return
-		}
-		record.readRejection(&batch)
-		event, reason := record.event(batch.Line)
-		if event.ID == "" {
-			if reason != "" {
-				batch.Gap(reason)
-			}
-			return
-		}
-		if index, exists := indices[event.ID]; exists {
-			MergeClaude(&batch.Events[index], event)
-			if !batch.Events[index].NoUsage {
-				reasons[index] = ""
-			}
-			return
-		}
-		indices[event.ID] = len(batch.Events)
-		batch.Events = append(batch.Events, event)
-		reasons = append(reasons, reason)
-	})
-	for _, reason := range reasons {
-		if reason != "" {
-			batch.Gap(reason)
-		}
-	}
+	batch, _, err := ClaudeWithRoute(ctx, r, offset, line, ClaudeState{})
 	return batch, err
 }
 
-func (r claudeRecord) event(line int64) (meter.Event, string) {
+// ClaudeWithRoute goes on from the state that an earlier read left, or from the
+// route that the transcript starts with, and answers with the new state.
+func ClaudeWithRoute(ctx context.Context, r io.Reader, offset, line int64, state ClaudeState) (meter.Batch, ClaudeState, error) {
+	state.Route = cmp.Or(state.Route, ClaudeLogin)
+	c := claudeReader{batch: meter.Batch{Offset: offset, Line: line}, state: state, indices: map[string]int{}}
+	err := readChatLines(ctx, r, &c.batch, c.read)
+	for _, reason := range c.reasons {
+		if reason != "" {
+			c.batch.Gap(reason)
+		}
+	}
+	return c.batch, c.state, err
+}
+
+type claudeReader struct {
+	batch   meter.Batch
+	state   ClaudeState
+	indices map[string]int // of the events, by their ID
+	reasons []string       // why an event has no usage
+}
+
+func (c *claudeReader) read(row []byte) {
+	if c.state.follow(row) {
+		return
+	}
+	var record claudeRecord
+	if err := json.Unmarshal(row, &record); err != nil {
+		c.batch.Gap("malformed_record")
+		return
+	}
+	record.readRejection(&c.batch, c.state.Route)
+	event, reason := record.event(c.batch.Line, c.state.Route)
+	if event.ID != "" {
+		c.state.Answer()
+		c.add(event, reason)
+	} else if reason != "" {
+		c.batch.Gap(reason)
+	}
+}
+
+func (c *claudeReader) add(event meter.Event, reason string) {
+	index, exists := c.indices[event.ID]
+	if !exists {
+		c.indices[event.ID] = len(c.batch.Events)
+		c.batch.Events = append(c.batch.Events, event)
+		c.reasons = append(c.reasons, reason)
+		return
+	}
+	MergeClaude(&c.batch.Events[index], event)
+	if !c.batch.Events[index].NoUsage {
+		c.reasons[index] = ""
+	}
+}
+
+func (r claudeRecord) event(line int64, route ClaudeRoute) (meter.Event, string) {
 	entry := r.selectEntry()
 	if !isAssistantEntry(entry) {
 		return meter.Event{}, ""
@@ -114,6 +137,7 @@ func (r claudeRecord) event(line int64) (meter.Event, string) {
 		return meter.Event{}, "missing_request_id"
 	}
 	event := r.baseEvent(entry, id, line)
+	event.Provider, event.Connection = route.Provider, route.Connection
 	return populateClaudeUsage(event, entry)
 }
 
@@ -152,7 +176,7 @@ func (r claudeRecord) baseEvent(entry claudeMessage, id string, line int64) mete
 	at := entry.At.UTC()
 	event := meter.Event{
 		ID: id, Session: meter.Hash(r.Session), At: at, Line: line,
-		Client: "claude", Provider: "anthropic", Project: "unknown",
+		Client: "claude", Project: "unknown",
 		Model: chatLabel(entry.Message.Model), Basis: "request", Version: chatLabel(r.Version),
 	}
 	if filepath.IsAbs(r.CWD) {
@@ -233,6 +257,7 @@ func (u claudeUsage) tokens() (codex.Tokens, int64, bool, bool) {
 // MergeClaude reconciles streaming rows within a read and across checkpoints.
 func MergeClaude(current *meter.Event, next meter.Event) {
 	mergeClaudeAccount(current, next)
+	mergeClaudeRoute(current, next)
 	mergeClaudeOutput(current, next)
 	mergeClaudeMetadata(current, next)
 	if claudeUsageSupersedes(*current, next) {
@@ -366,9 +391,10 @@ func tokenSum(counts ...int64) (int64, bool) {
 }
 
 // Index only the structured envelope. Free-form messages can quote limit
-// errors from other tools, and overageResetsAt is a different budget.
-func (r claudeRecord) readRejection(batch *meter.Batch) {
-	if len(r.Quota) == 0 || r.Type != "assistant" || !bytes.Equal(r.IsAPIError, []byte("true")) || r.Message == nil || r.Message.Model != "<synthetic>" || r.Session == "" || r.At.IsZero() {
+// errors from other tools, and overageResetsAt is a different budget. Only the
+// login has the quota of a subscription, whatever another endpoint answers.
+func (r claudeRecord) readRejection(batch *meter.Batch, route ClaudeRoute) {
+	if route.Connection != ClaudeLogin.Connection || len(r.Quota) == 0 || r.Type != "assistant" || !bytes.Equal(r.IsAPIError, []byte("true")) || r.Message == nil || r.Message.Model != "<synthetic>" || r.Session == "" || r.At.IsZero() {
 		return
 	}
 	var q struct {
@@ -396,20 +422,4 @@ func (r claudeRecord) readRejection(batch *meter.Batch) {
 		Client: "claude", Origin: "claude_log", Account: meter.Unknown,
 		Session: meter.Hash(r.Session), Period: q.Period, AsOf: r.At.UTC(), Reset: reset,
 	})
-}
-
-// For an existing index, scan the already-accounted prefix once without
-// parsing every chat or rewriting the token ledger.
-func ClaudePastRejections(ctx context.Context, src io.Reader) ([]meter.LimitRejection, error) {
-	var b meter.Batch
-	err := readChatLines(ctx, src, &b, func(row []byte) {
-		if !bytes.Contains(row, []byte(`"quotaLimits"`)) {
-			return
-		}
-		var r claudeRecord
-		if json.Unmarshal(row, &r) == nil {
-			r.readRejection(&b)
-		}
-	})
-	return b.Rejections, err
 }

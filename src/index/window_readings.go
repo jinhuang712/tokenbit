@@ -104,15 +104,23 @@ func (r *Report) scanWindowReading(records *sql.Rows, now time.Time) (windowRead
 	if a.AsOf.After(now) || !a.Valid() {
 		return windowReading{}, false, nil
 	}
-	if a.Origin == "" {
-		a.Origin = "codex_log"
-	}
-	if file == "local" {
-		a.Origin = "local_import"
-	}
-	unavailable := r.unavailable(a, file)
+	a.Origin = originOf(a, file == "local")
+	unavailable := r.unavailable(a, file, now)
 	authenticated := a.Origin == "codex_rpc" && strings.HasPrefix(file, "quota:") && unavailable == "" && a.Fresh(now)
 	return windowReading{Sample: a, file: file, unavailable: unavailable, authenticated: authenticated}, true, nil
+}
+
+// originOf fills in what an earlier version left out of the readings from the
+// logs of Codex. A reading of an adapter without an origin is none of these.
+func originOf(a meter.Sample, local bool) string {
+	_, _, ext := meter.ParseExtID(a.Subscription)
+	switch {
+	case local:
+		return "local_import"
+	case a.Origin == "" && !ext:
+		return "codex_log"
+	}
+	return a.Origin
 }
 
 func sortWindowReadings(readings []windowReading) {
@@ -161,7 +169,7 @@ func (sel *windowSelection) add(item windowReading, now time.Time, resets []mete
 func (sel *windowSelection) start(item windowReading, reason string, now time.Time, resets []meter.Reset) {
 	sel.firstFile = item.file
 	sel.reason = reason
-	sel.boundary = latestReset(resets, item.Sample, now)
+	sel.boundary = item.LatestReset(resets, now).At
 	if item.AsOf.Before(sel.boundary) {
 		sel.reason = "awaiting_reset_observation"
 	}

@@ -33,6 +33,7 @@ type updatePass struct {
 	count       int
 	segments    map[sessionKey]map[string][]string
 	parentCache map[sessionKey]map[string]bool
+	visited     map[string]bool // transcripts of Claude Code
 }
 
 func (a *scanner) runUpdate(ctx context.Context, files []file, mode scanMode) error {
@@ -40,6 +41,7 @@ func (a *scanner) runUpdate(ctx context.Context, files []file, mode scanMode) er
 		scanner:     a,
 		mode:        mode,
 		parentCache: map[sessionKey]map[string]bool{},
+		visited:     map[string]bool{},
 	}
 	return p.run(ctx, files)
 }
@@ -85,6 +87,7 @@ func (p *updatePass) refreshHotFiles(ctx context.Context) error {
 			return err
 		}
 	}
+	clear(p.visited) // they can have grown since
 	for _, h := range p.scanner.hot {
 		if err := p.readFile(ctx, h, scanHot, nil); err != nil {
 			return err
@@ -97,8 +100,12 @@ func (p *updatePass) readFile(ctx context.Context, v file, mode scanMode, parent
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	prev := p.scanner.states[v.key]
-	ch, err := readChange(ctx, v, prev, parents)
+	if err := p.readParent(ctx, v); err != nil {
+		return err
+	}
+	prev := p.state(v.key)
+	v.inherited = p.inheritedRoute(v, prev)
+	ch, err := p.scanner.read(ctx, v, prev, parents)
 	if fork, ok := errors.AsType[*codex.DeferredFork](err); ok {
 		if mode == scanFull || p.mode != scanFull {
 			p.retries = append(p.retries, forkRetry{v, mode, sessionKey{v.profile, fork.Session}, sessionKey{v.profile, fork.Parent}})
@@ -107,11 +114,48 @@ func (p *updatePass) readFile(ctx context.Context, v file, mode scanMode, parent
 	}
 	p.updateSourceProgress(v, prev, ch, mode)
 	p.recordOutcome(v, prev, ch, err)
+	if err := p.flushIfDue(ctx); err != nil || ch == nil {
+		return err
+	}
+	return p.rereadSubagents(ctx, v)
+}
+
+func (p *updatePass) flushIfDue(ctx context.Context) error {
 	if len(p.batch) >= 32 || p.count >= 1500 || len(p.batch) > 0 && time.Since(p.scanner.last) > 400*time.Millisecond {
 		return p.flush(ctx)
 	}
 	return nil
 }
+
+// read refuses a batch that the index cannot take, before it can hold up those
+// of other files. What the file gave before stays. The same file would only give
+// the same batch, so it is not read again until somebody writes to it.
+func (a *scanner) read(ctx context.Context, v file, prev stream, parents func(string) map[string]bool) (*change, error) {
+	if before, ok := a.refused[v.key]; ok {
+		if _, now, err := prepareStream(v); err == nil && isSameFile(now, before) {
+			return nil, ErrInvalidBatch
+		}
+		delete(a.refused, v.key)
+	}
+	decode := a.decode
+	if decode == nil {
+		decode = readChange
+	}
+	ch, err := decode(ctx, v, prev, parents)
+	if err != nil || ch == nil {
+		return nil, err
+	}
+	if err = ch.validate(); err != nil {
+		if a.refused == nil {
+			a.refused = map[string]stream{}
+		}
+		a.refused[v.key] = stream{FileID: ch.state.FileID, Size: ch.state.Size, Modified: ch.state.Modified, Signature: ch.state.Signature}
+		return nil, err
+	}
+	return ch, nil
+}
+
+func isSameFile(now, before stream) bool { return now.FileID == before.FileID && now.untouched(before) }
 
 func (p *updatePass) updateSourceProgress(v file, prev stream, ch *change, mode scanMode) {
 	if mode != scanFull && (v.client != "opencode" || ch == nil) {
@@ -158,6 +202,10 @@ func classifyReadError(v file, err error) string {
 		return "permission_denied"
 	case errors.Is(err, codex.ErrParent):
 		return "unresolved_fork"
+	case errors.Is(err, ErrInvalidBatch):
+		return ErrInvalidBatch.Error()
+	case errors.Is(err, errUnsupportedClient):
+		return errUnsupportedClient.Error()
 	case v.db:
 		return "database_snapshot_unavailable"
 	default:
@@ -269,9 +317,11 @@ func (p *updatePass) flush(ctx context.Context) error {
 		updateSourceStatus(&p.scanner.status.Sources[i], p.scanner.failed, p.mode, now)
 	}
 	p.scanner.status.Used = p.scanner.used.list()
-	if err := p.scanner.store.commit(ctx, p.batch, p.scanner.status, p.scanner.prefs, p.scanner.reload); err != nil {
+	used, err := p.scanner.store.commitScan(ctx, commitParams{batch: p.batch, state: p.scanner.status, prefs: p.scanner.prefs, reload: p.scanner.reload})
+	if err != nil {
 		return err
 	}
+	p.scanner.status.Used, p.scanner.used = used, usesOf(used)
 	for _, ch := range p.batch {
 		p.scanner.states[ch.key] = ch.state
 	}

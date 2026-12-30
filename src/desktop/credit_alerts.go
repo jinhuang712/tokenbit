@@ -16,7 +16,7 @@ import (
 
 func freshCodexCredits(r index.Report, state quota.State, now time.Time) *quota.Inventory {
 	inventory := state.Inventory
-	if state.Client != "codex" || !state.Enabled || !state.Source.Valid() ||
+	if !state.Asks("codex") || !state.Enabled || !state.Valid() ||
 		!inventory.Fresh(now) || inventory.Available <= 0 || inventory.ResetType != "codexRateLimits" {
 		return nil
 	}
@@ -117,9 +117,7 @@ func countMatchingTimestamps(expiries []time.Time, start int) int {
 }
 
 func (c creditAlertClaimer) claimExpiry(ctx context.Context, state quota.State, expiry time.Time, count int) error {
-	// An expiry is shared across profiles of one account. Keep its claim
-	// separate from window risk alerts and retain it until the expiry passes.
-	key := meter.Hash("codex-credit-expiry|" + state.Account + "|" + expiry.UTC().Format(time.RFC3339Nano))
+	key := creditKey(state.Account, expiry) // its claim stays until the expiry passes
 	ok, err := c.writer.Claim(ctx, meter.Window{Key: key, Reset: expiry}, "credit_expiry")
 	if err != nil || !ok {
 		return err

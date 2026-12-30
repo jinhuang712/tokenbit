@@ -54,7 +54,7 @@ func (r *Report) trim(q Request) {
 // trimEconomics leaves the segments of the quota pools to the answer about one
 // subscription. For all of them they would be most of the text.
 func (r *Report) trimEconomics() {
-	if r.Economics == nil || r.Filter.Subscription != "" || r.Filter.Account != "" {
+	if r.Economics == nil || r.Filter.hasSubscriptionFilter() || r.Filter.Account != "" {
 		return
 	}
 	left := 0
@@ -63,7 +63,7 @@ func (r *Report) trimEconomics() {
 		r.Economics.Pools[i].Segments = nil
 	}
 	r.omit("segments", left)
-	if len(r.Ledger) == 0 && !r.Filter.Inferred && r.Economics.Basis != "custom" {
+	if len(r.Ledger) == 0 && !r.Filter.Inferred && r.Economics.Basis != rangeCustom {
 		r.Hints = append(r.Hints, hintCompare)
 	}
 }
@@ -117,7 +117,7 @@ func (r *Report) explainNothing(ctx context.Context, tx *sql.Tx, q Request) erro
 		return nil
 	}
 	f := r.Filter
-	if f.Subscription != "" && !f.Inferred && f.Account == "" && isCandidate(f.Subscription) {
+	if f.Subscription != "" && !f.Inferred && f.Account == "" && len(f.described().SubscriptionConnections(f.Subscription)) > 0 {
 		r.Hints = append(r.Hints, hintInferred)
 		f.Subscription = ""
 	}
@@ -125,7 +125,7 @@ func (r *Report) explainNothing(ctx context.Context, tx *sql.Tx, q Request) erro
 		flag   string
 		filter Filter
 	}{
-		{"subscription", Filter{Subscription: f.Subscription, Inferred: f.Inferred}}, {"client", Filter{Client: f.Client}},
+		{"subscription", Filter{Subscription: f.Subscription, Subscriptions: f.Subscriptions, Inferred: f.Inferred, catalog: f.catalog}}, {"client", Filter{Client: f.Client}},
 		{"provider", Filter{Provider: f.Provider}}, {"model", Filter{Model: f.Model}}, {"project", Filter{Project: f.Project}},
 		{"connection", Filter{Connection: f.Connection}}, {"account", Filter{Account: f.Account}},
 		{"creator", Filter{Creator: f.Creator}}, {"profile", Filter{Profile: f.Profile}}, {"account-basis", Filter{AccountBasis: f.AccountBasis}},
@@ -143,13 +143,4 @@ func (r *Report) explainNothing(ctx context.Context, tx *sql.Tx, q Request) erro
 		}
 	}
 	return nil
-}
-
-func isCandidate(subscription string) bool {
-	for _, c := range candidates {
-		if c.subscription == subscription {
-			return true
-		}
-	}
-	return false
 }

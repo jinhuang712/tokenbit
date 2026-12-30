@@ -17,6 +17,7 @@ func daySpan(from, last time.Time) timeRange {
 }
 
 func TestRangesComeToTimes(t *testing.T) {
+	second := rangeNow.Truncate(time.Second)
 	for _, c := range []struct {
 		r           timeRange
 		from, until time.Time
@@ -26,11 +27,13 @@ func TestRangesComeToTimes(t *testing.T) {
 		{timeRange{Period: periodYesterday}, onDay(21), onDay(22), [2]string{"12/21", "12/21"}},
 		{lastDays(7), onDay(16), rangeNow, [2]string{"12/16", "现在"}},
 		{lastDays(1), onDay(22), rangeNow, [2]string{"12/22", "现在"}},
-		{lastSeconds(5 * secondsPerHour), rangeNow.Add(-5 * time.Hour), rangeNow, [2]string{"5 小时前", "现在"}},
-		{timeRange{Period: periodCustom, From: -2 * secondsPerWeek, Until: -3 * secondsPerDay}, rangeNow.Add(-14 * 24 * time.Hour), rangeNow.Add(-3 * 24 * time.Hour), [2]string{"2 周前", "3 天前"}},
+		{lastSeconds(5 * secondsPerHour), second.Add(-5 * time.Hour), rangeNow, [2]string{"5 小时前", "现在"}},
+		{timeRange{Period: periodCustom, From: -2 * secondsPerWeek, Until: -3 * secondsPerDay}, second.Add(-14 * 24 * time.Hour), second.Add(-3 * 24 * time.Hour), [2]string{"2 周前", "3 天前"}},
 		{daySpan(onDay(7), onDay(13)), onDay(7), onDay(14), [2]string{"12/07", "12/13"}},
 		{span{onDay(7).Add(90 * time.Minute), onDay(8).Add(14 * time.Hour)}.custom(rangeNow), onDay(7).Add(90 * time.Minute), onDay(8).Add(14 * time.Hour), [2]string{"12/07 01:30", "12/08 14:00"}},
 		{daySpan(onDay(20), onDay(22)), onDay(20), rangeNow, [2]string{"12/20", "现在"}},
+		{span{onDay(18).Add(23 * time.Hour), onDay(19)}.custom(rangeNow), onDay(18).Add(23 * time.Hour), onDay(19), [2]string{"12/18 23:00", "12/18 24:00"}},
+		{span{onDay(16).Add(9 * time.Hour), onDay(19)}.custom(rangeNow), onDay(16).Add(9 * time.Hour), onDay(19), [2]string{"12/16 09:00", "12/18 24:00"}},
 	} {
 		at := c.r.at(rangeNow)
 		if !at.from.Equal(c.from) || !at.until.Equal(c.until) {
@@ -113,9 +116,29 @@ func TestEndsCountBackFromNow(t *testing.T) {
 	if _, ok := week.setBack(at, rangeUntil, 30*secondsPerDay, rangeNow); ok {
 		t.Fatal("ends before it begins")
 	}
+	days := lastSeconds(2 * secondsPerDay)
+	if _, ok := days.setBack(days.at(rangeNow), rangeUntil, 2*secondsPerDay, rangeNow); ok {
+		t.Fatal("ends as it begins")
+	}
 	for seconds, want := range map[int64]string{secondsPerHour: "1 小时前", 36 * secondsPerHour: "36 小时前", 3 * secondsPerDay: "3 天前", 2 * secondsPerWeek: "2 周前"} {
 		if got := backText(seconds); got != want {
 			t.Error(got, want)
 		}
+	}
+}
+
+func TestTimesReadAlikeInEnglish(t *testing.T) {
+	english(t)
+	late := span{onDay(18).Add(23 * time.Hour), onDay(19)}
+	r := late.custom(rangeNow)
+	if from, until := r.text(late, rangeNow); from != "Dec 18, 23:00" || until != "Dec 18, 24:00" {
+		t.Error(from, until)
+	}
+	if got := r.name(late, rangeNow); got != "Dec 18, 23:00–24:00" {
+		t.Error(got)
+	}
+	line := newTimeline(timelineSpec{at: lastSeconds(secondsPerDay).at(rangeNow), hourly: true, running: true, now: rangeNow})
+	if head, name := line.head(0), line.name(1); head != "Dec 21, 16:40–17:00" || name != "Dec 21, 17:00" {
+		t.Error(head, name)
 	}
 }
