@@ -83,6 +83,12 @@ section { padding-top: 120px; }
 .shares img { flex: none; }
 .shares figcaption { line-height: 1.5; }
 .shares b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 1.7rem; font-weight: 560; line-height: 1.2; letter-spacing: -.02em; }
+/* The rest of the bill, a figure in each column. */
+.bill { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 72px; margin: 44px 0 0; }
+.bill.pair { grid-template-columns: 1fr 1fr; }
+.bill dt { color: var(--quiet); font-size: .92rem; }
+.bill dd { margin: 0; font-size: .96rem; line-height: 1.45; }
+.bill b { display: block; color: var(--ink); font-size: 1.35rem; font-weight: 560; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .shares small { display: block; margin-top: 10px; color: var(--quiet); font-size: .88em; }
 .lead { max-width: 40em; margin-top: 12px; }
 section > .lead + * { margin-top: 30px; }
@@ -211,6 +217,7 @@ footer { display: grid; gap: 8px; margin-top: 120px; padding: 32px 0 56px; color
   .light { padding-top: 0; }
   .pages { margin-top: 84px; }
   .shares { grid-template-columns: 1fr; }
+  .bill { grid-template-columns: 1fr 1fr; gap: 24px; }
   .shot { overflow-x: auto; }
   .shot img { width: 860px; max-width: none; }
   .asks { grid-template-columns: minmax(0, 1fr); gap: 16px; }

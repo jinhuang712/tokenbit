@@ -34,7 +34,7 @@
     <div class="hero">
       <div>
         <h1>纯 Go 编写的<br>轻量 AI 用量监控</h1>
-        <p>界面由 <a href="https://github.com/egoist/mygo">MyGo</a> 直接绘制，不内嵌浏览器。<br>常驻菜单栏，随时查看各订阅的剩余额度和用量。</p>
+        <p>界面由 <a href="https://github.com/egoist/mygo">MyGo</a> 直接绘制，不内嵌浏览器。<br>在窗口和菜单栏查看各订阅的剩余额度和用量，<br>Agent 也能用命令查询同样的数据。</p>
         <div class="actions">
           <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.5/tokenbit-0.1.5.dmg">下载 Mac 版<small>14 MB</small></a>
           <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.5/tokenbit-setup-0.1.5-amd64.exe">Windows 预览版<small>8 MB</small></a>
@@ -51,12 +51,24 @@
     </div>
 
     <section class="light">
-      <h2>占用低，更新快</h2>
-      <p class="lead">在 macOS 上以示例日志实测。</p>
+      <h2>实测占用</h2>
+      <p class="lead">每个版本发布前，都在全新的 macOS 上以示例日志实测内存和 CPU。</p>
       <div class="shares">
         <figure><img src="../drawings/memory.svg" width="268" height="166" alt=""><figcaption><b>不到 100 MB</b>关闭窗口后的内存占用<small>每格 100 MB，合计 16 GB</small></figcaption></figure>
         <figure><img src="../drawings/core.svg" width="166" height="166" alt=""><figcaption><b>不到 1%</b>各工具空闲时的 CPU 占用<small>每格 1%，合计一个核心</small></figcaption></figure>
       </div>
+      <dl class="bill pair">
+        <div><dt>安装后</dt><dd><b>42 MB</b>支持 Apple 芯片和 Intel 芯片</dd></div>
+        <div><dt>运行时</dt><dd><b>1 个进程</b>没有浏览器和后台助手</dd></div>
+      </dl>
+      <h3 class="once">重度使用时</h3>
+      <p class="lead">一台已有 27 万次请求记录、多个 Agent 同时运行的 Mac。</p>
+      <dl class="bill">
+        <div><dt>CPU</dt><dd><b>不到 10%</b>以单个核心计</dd></div>
+        <div><dt>内存</dt><dd><b>不到 200 MB</b>窗口打开时</dd></div>
+        <div><dt>Agent 查询额度</dt><dd><b>0.5 秒内</b>应用运行时</dd></div>
+        <div><dt>磁盘</dt><dd><b>3.3 MB</b>每 1,000 次请求</dd></div>
+      </dl>
       <h3 class="once">数据更新间隔</h3>
       <ol class="track fresh">
         <li><img class="glyph" src="../glyphs/log.svg" alt=""><b>几秒</b>Token 和估值</li>
@@ -73,7 +85,7 @@
       <input type="radio" name="page" id="cycles">
       <input type="radio" name="page" id="report">
       <input type="radio" name="page" id="plan">
-      <div class="tabs"><label for="overview"><img class="glyph" src="../glyphs/overview.svg" alt="">总览</label><label for="models"><img class="glyph" src="../glyphs/model.svg" alt="">模型</label><label for="speed"><img class="glyph" src="../glyphs/gauge.svg" alt="">速度</label><label for="cycles"><img class="glyph" src="../glyphs/cycle.svg" alt="">周期账本</label><label for="report"><img class="glyph" src="../glyphs/report.svg" alt="">报告</label><label for="plan"><img class="glyph" src="../glyphs/card.svg" alt="">单个订阅</label></div>
+      <div class="tabs"><label for="overview"><img class="glyph" src="../glyphs/overview.svg" alt="">总览</label><label for="models"><img class="glyph" src="../glyphs/model.svg" alt="">模型</label><label for="speed"><img class="glyph" src="../glyphs/gauge.svg" alt="">速度</label><label for="cycles"><img class="glyph" src="../glyphs/cycle.svg" alt="">订阅账本</label><label for="report"><img class="glyph" src="../glyphs/report.svg" alt="">报告</label><label for="plan"><img class="glyph" src="../glyphs/card.svg" alt="">单个订阅</label></div>
       <div class="page overview">
         <p>集中查看各订阅的剩余额度和近期用量。琥珀色表示按当前速度，额度可能在重置前用完。</p>
         <div class="shot"><picture><source media="(prefers-reduced-motion: reduce)" srcset="../pictures/overview-zh.png"><img src="../pictures/overview-zh.gif" width="2260" height="1520" alt="总览，示例数据" loading="lazy"></picture></div>
@@ -87,15 +99,15 @@
         <div class="shot"><img src="../pictures/speed-zh.png" width="2260" height="1520" alt="模型速度，示例数据" loading="lazy"></div>
       </div>
       <div class="page cycles">
-        <p>按 API 价格估算每个订阅的总价值，以及本周期已使用的部分。</p>
-        <div class="shot"><img src="../pictures/cycles-zh.png" width="2260" height="1520" alt="周期账本，示例数据" loading="lazy"></div>
+        <p>按 API 价格估算每个订阅的总价值，以及本期已使用的部分。</p>
+        <div class="shot"><img src="../pictures/plan-value-zh.png" width="2260" height="1520" alt="订阅账本，示例数据" loading="lazy"></div>
       </div>
       <div class="page report">
         <p>对比本周与上周同期的用量变化。</p>
         <div class="shot"><img src="../pictures/report-zh.png" width="2260" height="1520" alt="报告，示例数据" loading="lazy"></div>
       </div>
       <div class="page plan">
-        <p>单个订阅的估值、额度和各模型用量。</p>
+        <p>单个订阅的剩余额度、建议用量和逐小时用量。</p>
         <div class="shot"><img src="../pictures/claude-zh.png" width="2260" height="1520" alt="Claude 订阅的页面，示例数据" loading="lazy"></div>
       </div>
     </fieldset>

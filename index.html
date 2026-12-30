@@ -34,7 +34,7 @@
     <div class="hero">
       <div>
         <h1>A light AI usage monitor in pure Go</h1>
-        <p><a href="https://github.com/egoist/mygo">MyGo</a> draws the interface itself, with no browser inside. Tokenbit sits in your menu bar and shows what is left of each plan, and what you used.</p>
+        <p><a href="https://github.com/egoist/mygo">MyGo</a> draws the interface itself, with no browser inside. Tokenbit shows what is left of each plan and what you used: to you in a window and the menu bar, to your agent by a command.</p>
         <div class="actions">
           <a class="button main" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.5/tokenbit-0.1.5.dmg">Download for Mac<small>14 MB</small></a>
           <a class="button" href="https://github.com/jinhuang712/tokenbit/releases/download/v0.1.5/tokenbit-setup-0.1.5-amd64.exe">Windows preview<small>8 MB</small></a>
@@ -51,12 +51,24 @@
     </div>
 
     <section class="light">
-      <h2>Light, and up to date</h2>
-      <p class="lead">Measured on a Mac, with sample data.</p>
+      <h2>What it takes, measured</h2>
+      <p class="lead">Memory and processor on a clean Mac with sample data, before every release.</p>
       <div class="shares">
         <figure><img src="drawings/memory.svg" width="268" height="166" alt=""><figcaption><b>Under 100 MB</b>of memory, window closed<small>One square is 100 MB of 16 GB</small></figcaption></figure>
         <figure><img src="drawings/core.svg" width="166" height="166" alt=""><figcaption><b>Under 1%</b>of one core while your tools rest<small>One square is 1% of the core</small></figcaption></figure>
       </div>
+      <dl class="bill pair">
+        <div><dt>Installed</dt><dd><b>42 MB</b>for Apple silicon and Intel</dd></div>
+        <div><dt>Runs as</dt><dd><b>1 process</b>no browser, no helper</dd></div>
+      </dl>
+      <h3 class="once">Under a heavy load</h3>
+      <p class="lead">On a Mac with 270,000 requests in the index and several agents at work.</p>
+      <dl class="bill">
+        <div><dt>Processor</dt><dd><b>Under 10%</b>of one core</dd></div>
+        <div><dt>Memory</dt><dd><b>Under 200 MB</b>with the window open</dd></div>
+        <div><dt>Answer to your agent</dt><dd><b>Under 0.5 s</b>what is left of a quota</dd></div>
+        <div><dt>Disk</dt><dd><b>3.3 MB</b>for every 1,000 requests</dd></div>
+      </dl>
       <h3 class="once">How soon a change shows</h3>
       <ol class="track fresh">
         <li><img class="glyph" src="glyphs/log.svg" alt=""><b>Seconds</b>tokens and value</li>
@@ -73,7 +85,7 @@
       <input type="radio" name="page" id="cycles">
       <input type="radio" name="page" id="report">
       <input type="radio" name="page" id="plan">
-      <div class="tabs"><label for="overview"><img class="glyph" src="glyphs/overview.svg" alt="">Overview</label><label for="models"><img class="glyph" src="glyphs/model.svg" alt="">Models</label><label for="speed"><img class="glyph" src="glyphs/gauge.svg" alt="">Speed</label><label for="cycles"><img class="glyph" src="glyphs/cycle.svg" alt="">Billing cycles</label><label for="report"><img class="glyph" src="glyphs/report.svg" alt="">Report</label><label for="plan"><img class="glyph" src="glyphs/card.svg" alt="">One plan</label></div>
+      <div class="tabs"><label for="overview"><img class="glyph" src="glyphs/overview.svg" alt="">Overview</label><label for="models"><img class="glyph" src="glyphs/model.svg" alt="">Models</label><label for="speed"><img class="glyph" src="glyphs/gauge.svg" alt="">Speed</label><label for="cycles"><img class="glyph" src="glyphs/cycle.svg" alt="">Plan value</label><label for="report"><img class="glyph" src="glyphs/report.svg" alt="">Report</label><label for="plan"><img class="glyph" src="glyphs/card.svg" alt="">One plan</label></div>
       <div class="page overview">
         <p>What is left, and what you used. Amber means that your pace may empty a quota before it resets.</p>
         <div class="shot"><picture><source media="(prefers-reduced-motion: reduce)" srcset="pictures/overview-en.png"><img src="pictures/overview-en.gif" width="2260" height="1520" alt="The overview, with sample data" loading="lazy"></picture></div>
@@ -88,14 +100,14 @@
       </div>
       <div class="page cycles">
         <p>What a plan is worth at API prices, and how much of it you have used.</p>
-        <div class="shot"><img src="pictures/cycles-en.png" width="2260" height="1520" alt="The billing cycles page, with sample data" loading="lazy"></div>
+        <div class="shot"><img src="pictures/plan-value-en.png" width="2260" height="1520" alt="The plan value page, with sample data" loading="lazy"></div>
       </div>
       <div class="page report">
         <p>This week beside the same part of the week before.</p>
         <div class="shot"><img src="pictures/report-en.png" width="2260" height="1520" alt="The report page, with sample data" loading="lazy"></div>
       </div>
       <div class="page plan">
-        <p>Everything about a single plan: its worth, its quotas and its models.</p>
+        <p>What is left of a single plan, the pace that lasts until the reset, and the hours that used it.</p>
         <div class="shot"><img src="pictures/claude-en.png" width="2260" height="1520" alt="The page of the Claude plan, with sample data" loading="lazy"></div>
       </div>
     </fieldset>
