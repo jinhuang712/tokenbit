@@ -3,6 +3,7 @@ package pages
 import (
 	"image"
 	"image/color"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -461,9 +462,28 @@ func inks(img *image.RGBA, box ui.Rect, want color.RGBA) (n, first, last int) {
 	return n, first, last
 }
 
-// letterEdges are fewer points than one block has. Windows draws the edges of
-// letters in colours, and some of those are the colour of a block.
-const letterEdges = pnBlock * pnBlock
+// solid counts the pixels of a colour that have it on every side. The soft edge
+// of a block, one pixel wide, is of no colour that a system has to keep.
+func solid(img *image.RGBA, box ui.Rect, want color.RGBA) (n int) {
+	for x := int(box.X); x < int(box.X+box.W); x++ {
+		for y := int(box.Y); y < int(box.Y+box.H); y++ {
+			if all, _, _ := inks(img, ui.Rect{X: float32(x - 1), Y: float32(y - 1), W: 3, H: 3}, want); all == 9 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// strayInk is how many points in the colour of a block are one that should not
+// be there. Windows draws the edges of letters in colours, and a few of those
+// are the colour of a block, so there it takes a whole one.
+func strayInk() int {
+	if runtime.GOOS == "windows" {
+		return pnBlock * pnBlock
+	}
+	return 1
+}
 
 // plotted is the part of the window where a chart is drawn, up to the legend.
 func plotted(d dayScale) ui.Rect {
@@ -492,9 +512,8 @@ func TestTheBlocksOfYesterdayAreDim(t *testing.T) {
 			today := before
 			today.X = float32(dawn + c.aside + 1)
 			today.W = before.X + before.W - today.X
-			late, _, _ := inks(img, today, blockTone(t, c.tone, c.dim))
-			if n < c.least || late >= letterEdges {
-				t.Errorf("%+v: %d pixels of dim %s up to %d, %d of them after today begins at %d", sel, n, c.name, last, late, dawn)
+			if late := solid(img, today, blockTone(t, c.tone, c.dim)); n < c.least || late > 0 {
+				t.Errorf("%+v: %d pixels of dim %s up to %d, and %d inside of blocks after today begins at %d", sel, n, c.name, last, late, dawn)
 			}
 			n, first, _ := inks(img, box, blockTone(t, c.tone, c.lit))
 			if n < c.least || first < dawn-c.aside {
@@ -568,7 +587,10 @@ func TestThePeakKeepsOffAHigherHour(t *testing.T) {
 // that it reaches over. It never stands over the middle of its hour.
 func TestTheFigureBesideAHigherHourIsClear(t *testing.T) {
 	const gpt, part, rows = "gpt-6.3-astra", .5324, 12 // of a million, and the height of the digits
-	const stem = pnBlock + 1                           // of the last letter, which Windows draws paler than the rest
+	stem := pnBlock / 2
+	if runtime.GOOS == "windows" {
+		stem = 2 * pnBlock // the last letter is a K, and it draws the arms of that paler
+	}
 	day := index.Midnight(earlyNow)
 	used := []use{{day.Add(-2 * time.Hour), gpt, 8e5}, {day.Add(-time.Hour), gpt, 8e5}, {day, gpt, part * 1e6}}
 	for i := range 4 {
@@ -588,7 +610,7 @@ func TestTheFigureBesideAHigherHourIsClear(t *testing.T) {
 		}
 		figure.X, figure.W = float32(first), float32(last-first)
 		for _, alpha := range []float32{pnDimBlocks, pnUsageBlocks} {
-			if n, at, _ := inks(img, figure, blockTone(t, pnTools[toolChatGPT], alpha)); n >= letterEdges {
+			if n, at, _ := inks(img, figure, blockTone(t, pnTools[toolChatGPT], alpha)); n >= strayInk() {
 				t.Errorf("%v over %.0f: %d pixels of blocks behind the figure from %d on", now, width, n, at)
 			}
 		}
