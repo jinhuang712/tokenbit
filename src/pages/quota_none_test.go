@@ -17,6 +17,10 @@ func TestNoQuotaLeadsOnlyWhereASwitchIs(t *testing.T) {
 		src := quota.Source{Client: "claude", Profile: "p", Account: "claude-p", Subscription: "claude"}
 		return []quota.State{{Source: src, Enabled: true, Code: code}}
 	}
+	codex := words{"未检测到 Codex", "Codex not found"}
+	if runtime.GOOS != "darwin" {
+		codex = macOnly
+	}
 	for name, c := range map[string]struct {
 		v      Screen
 		zh, en string
@@ -25,10 +29,10 @@ func TestNoQuotaLeadsOnlyWhereASwitchIs(t *testing.T) {
 		"a check to turn on":   {Screen{Found: found("claude"), Profiles: ready}, "前往「配置」开启自动查询", "Turn on the checks in Settings", true},
 		"one of two plans":     {Screen{Found: found("chatgpt", "claude"), Profiles: ready}, "前往「配置」开启自动查询", "Turn on the checks in Settings", true},
 		"no plan":              {Screen{Total: stats{Requests: 1}}, "尚未发现可以查询额度的订阅", "No plan to check has been found yet", false},
-		"no tool":              {Screen{Found: found("chatgpt")}, "未检测到 Codex", "Codex not found", false},
+		"no tool":              {Screen{Found: found("chatgpt")}, codex.zh, codex.en, false},
 		"a check under way":    {Screen{Found: found("claude"), Profiles: ready, Quota: check("pending")}, "已开启自动查询，等待第一次读数", "Checks are on, waiting for the first reading", false},
 		"a check that fails":   {Screen{Found: found("claude"), Profiles: ready, Quota: check("network_error")}, "网络连接失败", "No network connection", false},
-		"the other plan alone": {Screen{Select: Selection{Subscription: "chatgpt"}, Found: found("chatgpt", "claude"), Profiles: ready}, "未检测到 Codex", "Codex not found", false},
+		"the other plan alone": {Screen{Select: Selection{Subscription: "chatgpt"}, Found: found("chatgpt", "claude"), Profiles: ready}, codex.zh, codex.en, false},
 	} {
 		v := c.v
 		v.Now, v.From, v.Until = overviewNow, index.Midnight(overviewNow), overviewNow

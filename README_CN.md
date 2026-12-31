@@ -13,7 +13,7 @@
 
 [官网](https://project.huangjin.online/tokenbit/zh-CN/) · [使用指南](GUIDE_CN.md) · [更新日志](CHANGELOG.md) · [English](README.md)
 
-| 纯 Go + [MyGo](https://github.com/egoist/mygo) | 不到 100 MB | 不到 1% | 14 MB |
+| 纯 Go + [MyGo](https://github.com/egoist/mygo) | 不到 100 MB | 不到 1% | 15 MB |
 |:---:|:---:|:---:|:---:|
 | 不依赖 cgo，不内嵌浏览器 | 常驻菜单栏时的内存 | 工具空闲时的 CPU | 安装包大小 |
 
@@ -31,8 +31,8 @@ Tokenbit 完全使用 **Go** 编写，不依赖 cgo。界面由 [MyGo](https://g
 
 | 占用 | 实测结果 |
 |---|---|
-| 安装包 | macOS 14 MB，Windows 8 MB |
-| 安装后 | macOS 42 MB，同时支持 Apple 芯片和 Intel 芯片 |
+| 安装包 | macOS 15 MB，Windows 8 MB |
+| 安装后 | macOS 48 MB，同时支持 Apple 芯片和 Intel 芯片 |
 | 内存 | macOS 关闭窗口后不到 100 MB，Windows 打开窗口时不到 200 MB |
 | CPU | 在 macOS 上，各工具空闲时不到单个核心的 1% |
 | 进程 | 1 个；查询额度时可能短暂启动对应工具的命令 |

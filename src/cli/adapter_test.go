@@ -430,20 +430,21 @@ func TestAdapterHelpNamesEveryFlag(t *testing.T) {
 	}
 }
 
-// inFolder reads and writes in the folder of a file, and nowhere else.
+// inFolder reads and writes in the folder of a file, and nowhere else. Who
+// asks closes it at once: Windows does not rename a folder that is open.
 func inFolder(t *testing.T, name string) (*os.Root, string) {
 	t.Helper()
 	root, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = root.Close() })
 	return root, filepath.Base(name)
 }
 
 func fileOf(t *testing.T, name string) []byte {
 	t.Helper()
 	root, base := inFolder(t, name)
+	defer func() { _ = root.Close() }()
 	data, err := root.ReadFile(base)
 	if err != nil {
 		t.Fatal(err)
@@ -454,6 +455,7 @@ func fileOf(t *testing.T, name string) []byte {
 func setFile(t *testing.T, name string, data []byte, perm os.FileMode) {
 	t.Helper()
 	root, base := inFolder(t, name)
+	defer func() { _ = root.Close() }()
 	if err := root.WriteFile(base, data, perm); err != nil {
 		t.Fatal(err)
 	}

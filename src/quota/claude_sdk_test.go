@@ -75,6 +75,7 @@ func TestMapClaudeSDKError(t *testing.T) {
 func TestIsActiveClaudeHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows has it
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if !isActiveClaudeHome(filepath.Join(home, ".claude")) {
 		t.Error("default ~/.claude should be active")

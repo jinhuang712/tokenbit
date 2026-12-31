@@ -9,6 +9,7 @@ import (
 )
 
 // inFolder opens the folder of a file, which is made if it is not there.
+// Who asks closes it at once: Windows does not rename a folder that is open.
 func inFolder(t *testing.T, name string) (*os.Root, string) {
 	t.Helper()
 	dir := filepath.Dir(name)
@@ -19,13 +20,13 @@ func inFolder(t *testing.T, name string) (*os.Root, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = root.Close() })
 	return root, filepath.Base(name)
 }
 
 func write(t *testing.T, name, data string, perm os.FileMode) {
 	t.Helper()
 	root, base := inFolder(t, name)
+	defer func() { _ = root.Close() }()
 	if err := root.WriteFile(base, []byte(data), perm); err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +35,7 @@ func write(t *testing.T, name, data string, perm os.FileMode) {
 func read(t *testing.T, name string) string {
 	t.Helper()
 	root, base := inFolder(t, name)
+	defer func() { _ = root.Close() }()
 	data, err := root.ReadFile(base)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +47,7 @@ func read(t *testing.T, name string) string {
 func allow(t *testing.T, name string, perm os.FileMode) {
 	t.Helper()
 	root, base := inFolder(t, name)
+	defer func() { _ = root.Close() }()
 	if err := root.Chmod(base, perm); err != nil {
 		t.Fatal(err)
 	}

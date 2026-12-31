@@ -13,7 +13,7 @@
 
 [Website](https://project.huangjin.online/tokenbit/) · [Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [中文](README_CN.md)
 
-| Pure Go, with [MyGo](https://github.com/egoist/mygo) | Under 100 MB | Under 1% | 14 MB |
+| Pure Go, with [MyGo](https://github.com/egoist/mygo) | Under 100 MB | Under 1% | 15 MB |
 |:---:|:---:|:---:|:---:|
 | no cgo, no browser inside | of memory in the menu bar | of one core while your tools rest | to download |
 
@@ -31,8 +31,8 @@ Tokenbit is written in **pure Go**, without cgo. [MyGo](https://github.com/egois
 
 | It takes | |
 |---|---|
-| Download | 14 MB for a Mac, 8 MB for Windows |
-| Installed | 42 MB on a Mac, for Apple silicon and Intel in one app |
+| Download | 15 MB for a Mac, 8 MB for Windows |
+| Installed | 48 MB on a Mac, for Apple silicon and Intel in one app |
 | Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
 | Processor | less than 1% of one core on a Mac while your tools rest |
 | Processes | one; a quota check may start the command of its tool for a moment |

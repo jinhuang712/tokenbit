@@ -461,6 +461,10 @@ func inks(img *image.RGBA, box ui.Rect, want color.RGBA) (n, first, last int) {
 	return n, first, last
 }
 
+// letterEdges are fewer points than one block has. Windows draws the edges of
+// letters in colours, and some of those are the colour of a block.
+const letterEdges = pnBlock * pnBlock
+
 // plotted is the part of the window where a chart is drawn, up to the legend.
 func plotted(d dayScale) ui.Rect {
 	const above = 12
@@ -485,8 +489,12 @@ func TestTheBlocksOfYesterdayAreDim(t *testing.T) {
 				before.W = float32(dawn) - box.X
 			}
 			n, _, last := inks(img, before, blockTone(t, c.tone, c.dim))
-			if n < c.least || last > dawn+c.aside {
-				t.Errorf("%+v: %d pixels of dim %s up to %d, today begins at %d", sel, n, c.name, last, dawn)
+			today := before
+			today.X = float32(dawn + c.aside + 1)
+			today.W = before.X + before.W - today.X
+			late, _, _ := inks(img, today, blockTone(t, c.tone, c.dim))
+			if n < c.least || late >= letterEdges {
+				t.Errorf("%+v: %d pixels of dim %s up to %d, %d of them after today begins at %d", sel, n, c.name, last, late, dawn)
 			}
 			n, first, _ := inks(img, box, blockTone(t, c.tone, c.lit))
 			if n < c.least || first < dawn-c.aside {
@@ -560,6 +568,7 @@ func TestThePeakKeepsOffAHigherHour(t *testing.T) {
 // that it reaches over. It never stands over the middle of its hour.
 func TestTheFigureBesideAHigherHourIsClear(t *testing.T) {
 	const gpt, part, rows = "gpt-6.3-astra", .5324, 12 // of a million, and the height of the digits
+	const stem = pnBlock + 1                           // of the last letter, which Windows draws paler than the rest
 	day := index.Midnight(earlyNow)
 	used := []use{{day.Add(-2 * time.Hour), gpt, 8e5}, {day.Add(-time.Hour), gpt, 8e5}, {day, gpt, part * 1e6}}
 	for i := range 4 {
@@ -574,12 +583,12 @@ func TestTheFigureBesideAHigherHourIsClear(t *testing.T) {
 		if n == 0 || last > int(edge) {
 			t.Fatalf("%v over %.0f: %d pixels of the figure from %d to %d, and the chart ends at %.0f", now, width, n, first, last, edge)
 		}
-		if first <= int(hour) && last < int(edge)-pnBlock/2 {
+		if first <= int(hour) && last < int(edge)-stem {
 			t.Errorf("%v over %.0f: the figure is from %d to %d, and its hour at %.0f", now, width, first, last, hour)
 		}
 		figure.X, figure.W = float32(first), float32(last-first)
 		for _, alpha := range []float32{pnDimBlocks, pnUsageBlocks} {
-			if n, at, _ := inks(img, figure, blockTone(t, pnTools[toolChatGPT], alpha)); n > 0 {
+			if n, at, _ := inks(img, figure, blockTone(t, pnTools[toolChatGPT], alpha)); n >= letterEdges {
 				t.Errorf("%v over %.0f: %d pixels of blocks behind the figure from %d on", now, width, n, at)
 			}
 		}
