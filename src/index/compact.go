@@ -51,6 +51,13 @@ func (s *Store) Compact(ctx context.Context) error {
 	}
 }
 
+// startSmall notes for an index without requests that Compact has nothing to do:
+// all that comes is small already.
+func (s *Store) startSmall() error {
+	_, err := s.db.ExecContext(context.Background(), "INSERT OR IGNORE INTO metadata SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM facts)", packedKey, packedAll)
+	return err
+}
+
 // packSome packs the next requests and answers how far it has come.
 func packSome(ctx context.Context, tx *sql.Tx) (string, error) {
 	var state string
@@ -66,13 +73,9 @@ func packSome(ctx context.Context, tx *sql.Tx) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	switch {
-	case last > after:
+	state = packedSpare
+	if last > after {
 		state = strconv.FormatInt(last, 10)
-	case after == 0:
-		state = packedAll // a new index is small from the start
-	default:
-		state = packedSpare
 	}
 	return state, notePacked(ctx, tx, state)
 }

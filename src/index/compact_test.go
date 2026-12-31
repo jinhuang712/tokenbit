@@ -34,6 +34,7 @@ func olderIndex(t *testing.T) (*Store, map[string]meter.Event) {
 		}
 		execute(t, db, "UPDATE facts SET raw=? WHERE id=?", whole, e.ID)
 	}
+	execute(t, db, "DELETE FROM metadata WHERE key=?", packedKey)
 	execute(t, db, "CREATE INDEX by_stamp ON facts(stamp)")
 	execute(t, db, "CREATE INDEX by_link_id ON links(id,uuid)")
 	return db, storedEvents(t, db)
@@ -117,7 +118,7 @@ func TestCompactGoesOnWhereItStopped(t *testing.T) {
 
 func TestAFullDiskKeepsTheIndexAsItIs(t *testing.T) {
 	db, before := olderIndex(t)
-	execute(t, db, "INSERT INTO metadata VALUES(?,?)", packedKey, packedSpare)
+	execute(t, db, "INSERT OR REPLACE INTO metadata VALUES(?,?)", packedKey, packedSpare)
 	if err := db.giveBack(t.Context(), func(string) (uint64, error) { return 4096, nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -133,13 +134,28 @@ func TestAFullDiskKeepsTheIndexAsItIs(t *testing.T) {
 	}
 }
 
-func TestANewIndexHasNothingToGiveBack(t *testing.T) {
-	db := database(t)
-	if err := db.Compact(t.Context()); err != nil {
+// The app starts Compact after it has read the logs for the first time.
+func TestANewIndexIsSmallFromTheStart(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir, true)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if state := packedState(t, db); state != packedAll {
-		t.Error("it stands at", state)
+		t.Error("a new index stands at", state)
+	}
+	save(t, db, change{key: "a", events: []meter.Event{event("x", 1, 0)}})
+	execute(t, db, "DELETE FROM metadata WHERE key=?", packedKey)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// One of an older version has requests at its first start.
+	if db, err = Open(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if state := packedState(t, db); state != "" {
+		t.Error("an older index stands at", state)
 	}
 }
 

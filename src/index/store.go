@@ -175,7 +175,10 @@ func (s *Store) initWriter(dir string) error {
 	if err = s.fillTrend(); err != nil {
 		return err
 	}
-	return s.importV2()
+	if err = s.importV2(); err != nil {
+		return err
+	}
+	return s.startSmall()
 }
 
 // fillTrend fills the trend of each client once, in an index made before that
