@@ -22,7 +22,7 @@ const detailEvidenceSQL = `SELECT file,profile,creator,account,account_basis,cli
  WHERE id=? AND file<>?
  UNION
  SELECT f.file,f.profile,f.creator,f.account,f.account_basis,f.client,f.session,f.id,json_extract(CAST(f.raw AS TEXT),'$.line') FROM facts f
- WHERE f.id IN (SELECT o.id FROM links a JOIN links b ON a.uuid=b.uuid JOIN facts o ON b.file=o.file AND b.id=o.id WHERE a.id=? AND o.mirror=? AND o.client='opencode')
+ WHERE f.id IN (SELECT o.id FROM facts s JOIN links a ON a.file=s.file AND a.id=s.id JOIN links b ON a.uuid=b.uuid JOIN facts o ON b.file=o.file AND b.id=o.id WHERE s.id=? AND o.mirror=? AND o.client='opencode')
  ORDER BY 1,8`
 
 func isScopedFilter(f Filter) bool {
@@ -274,10 +274,11 @@ func (r *Report) details(ctx context.Context, tx *sql.Tx, q Request) error {
 func (r *Report) loadDetailEvents(ctx context.Context, tx *sql.Tx, f Filter) error {
 	clause, args := f.clause()
 	var b strings.Builder
-	b.WriteString(`SELECT file,profile,creator,provider,connection,account,request_account,account_basis,subscription,kind,binding,nano,price,input,cached,written,output,reasoning,total,comparable,(SELECT raw FROM facts f WHERE f.file=l.file AND f.id=l.id)
- FROM ledger l`)
+	b.WriteString("SELECT l.file,l.profile,l.creator,l.provider,l.connection,l.account,l.request_account,l.account_basis,l.subscription,l.kind,l.binding,l.nano,l.price,l.input,l.cached,l.written,l.output,l.reasoning,l.total,l.comparable,")
+	b.WriteString(storedColumnsOf("f"))
+	b.WriteString(" FROM (SELECT * FROM ledger")
 	b.WriteString(clause)
-	b.WriteString(" ORDER BY stamp,id")
+	b.WriteString(") l JOIN facts f ON f.file=l.file AND f.id=l.id ORDER BY l.stamp,l.id")
 	rows, err := tx.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return err
@@ -295,15 +296,17 @@ func (r *Report) loadDetailEvents(ctx context.Context, tx *sql.Tx, f Filter) err
 
 func scanDetailEvent(rows *sql.Rows) (Detail, error) {
 	var v Detail
-	var raw []byte
+	var stored storedEvent
 	var nano *int64
 	var account, profile, creator, provider, connection string
 	var tokens codex.Tokens
 	var cacheComparable bool
-	if err := rows.Scan(&v.File, &profile, &creator, &provider, &connection, &account, &v.RequestAccount, &v.AccountBasis, &v.Subscription, &v.Kind, &v.Binding, &nano, &v.Price, &tokens.Input, &tokens.Cached, &tokens.Written, &tokens.Output, &tokens.Reasoning, &tokens.Total, &cacheComparable, &raw); err != nil {
+	places := []any{&v.File, &profile, &creator, &provider, &connection, &account, &v.RequestAccount, &v.AccountBasis, &v.Subscription, &v.Kind, &v.Binding, &nano, &v.Price, &tokens.Input, &tokens.Cached, &tokens.Written, &tokens.Output, &tokens.Reasoning, &tokens.Total, &cacheComparable}
+	if err := rows.Scan(append(places, stored.places()...)...); err != nil {
 		return Detail{}, err
 	}
-	if err := json.Unmarshal(raw, &v.Event); err != nil {
+	var err error
+	if v.Event, err = stored.event(); err != nil {
 		return Detail{}, err
 	}
 	// A Codex copy may contribute a stronger measurement than the original record.

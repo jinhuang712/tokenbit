@@ -249,22 +249,7 @@ func TestFailedCommitLeavesUseAsItWas(t *testing.T) {
 // Each commit of a first reading asks for the uses, so that must not read or
 // sort the ledger.
 func TestUsesAreFoundThroughTheirIndex(t *testing.T) {
-	db := database(t)
-	rows, err := db.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+nextUseSQL, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var step string
-		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
-			t.Fatal(err)
-		}
-		plan = append(plan, step)
-	}
-	if err := rows.Err(); err != nil || len(plan) != 1 || !strings.Contains(plan[0], "SEARCH ledger USING INDEX ledger_use") {
-		t.Fatalf("%q %v", plan, err)
+	if plan := queryPlan(t, database(t), nextUseSQL, ""); len(plan) != 1 || !strings.Contains(plan[0], "SEARCH ledger USING INDEX ledger_use") {
+		t.Fatalf("%q", plan)
 	}
 }

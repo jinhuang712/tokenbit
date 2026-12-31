@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/jinhuang712/tokenbit/src/meter"
@@ -408,31 +407,3 @@ func billingCycleStart(now time.Time, day int) time.Time {
 
 // defaultConnection is the one of a request whose log names none.
 const defaultConnection = meter.DefaultConnection
-
-// inferredClause matches a subscription's confirmed requests and those that
-// nothing is known about but whose client and connection point to it.
-// Conflicting evidence stays out.
-func inferredClause(catalog meter.Catalog, subscription string) (string, []any) {
-	args := []any{subscription}
-	var routes []string
-	for _, c := range catalog.SubscriptionConnections(subscription) {
-		route := "client=?"
-		args = append(args, c.Client)
-		switch {
-		case c.Connection != "":
-			route += " AND connection=?"
-			args = append(args, c.Connection)
-		case len(c.Except) > 0:
-			route += " AND connection NOT IN (?" + strings.Repeat(",?", len(c.Except)-1) + ")"
-			for _, connection := range c.Except {
-				args = append(args, connection)
-			}
-		}
-		routes = append(routes, "("+route+")")
-	}
-	if len(routes) == 0 {
-		return "subscription=?", args
-	}
-	return "(subscription=? OR subscription='unknown' AND binding='no_billing_evidence'" +
-		" AND account_basis NOT LIKE 'conflicting_%' AND (" + strings.Join(routes, " OR ") + "))", args
-}

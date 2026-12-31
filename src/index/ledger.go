@@ -98,7 +98,7 @@ func ledgerSubscriptions(catalog meter.Catalog, p meter.Preferences) []string {
 }
 
 func (r *Report) ledgerEntry(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences, sub string) (LedgerEntry, error) {
-	one := &Report{Windows: r.Windows, Filter: Filter{Subscription: sub, Inferred: r.Filter.Inferred, catalog: r.Filter.catalog}, divided: true}
+	one := &Report{Windows: r.Windows, Filter: Filter{Subscription: sub, Inferred: r.Filter.Inferred, catalog: r.Filter.catalog, kept: r.Filter.kept}, divided: true}
 	entry := LedgerEntry{Subscription: sub}
 	if err := one.expectedValue(ctx, tx, q, p, billingPeriod(q.Now, p.BillingDay(sub, ""), q.BillingCycle)); err != nil {
 		return entry, err

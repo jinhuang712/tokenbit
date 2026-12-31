@@ -2,6 +2,13 @@
 
 What changed in each release of Tokenbit. Before 1.0, anything may change between versions.
 
+## 0.1.7 — 2026-12-31
+
+### Changed
+
+- **Questions about one plan are answered faster.** On an index of 270,000 requests, `tokenbit economics` takes about half as long as before, and most sums for one plan take a third to two thirds less. Only the sum of everything that the busiest plan ever used takes a little longer. The app adds a small index for this at its first start, which takes about a second.
+- **The index of your usage is about a third smaller**, 586 MB instead of 913 MB for 270,000 requests, and the first question after a pause is answered in about half the time. The app makes an existing index smaller in the background at its first start, which takes under a minute and changes no figure. For that time the disk needs free space of twice the index; without it, Tokenbit tries again at a later start. Tokenbit 0.1.6 and older cannot read the smaller index correctly, so do not go back to them with it.
+
 ## 0.1.6 — 2026-12-31
 
 ### Added

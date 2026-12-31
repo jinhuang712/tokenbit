@@ -34,7 +34,7 @@ type writer struct {
 	ctx           context.Context
 	tx            *sql.Tx
 	insert        *sql.Stmt
-	selectRaw     *sql.Stmt
+	selectFact    *sql.Stmt
 	insertLink    *sql.Stmt
 	insertWindow  *sql.Stmt
 	insertReqTime *sql.Stmt
@@ -62,7 +62,7 @@ func newWriter(ctx context.Context, tx *sql.Tx, p meter.Preferences) (*writer, e
 }
 
 func (w *writer) close() {
-	for _, stmt := range []*sql.Stmt{w.insert, w.selectRaw, w.insertLink, w.insertWindow, w.insertReqTime, w.insertMsgTime, w.insertOutput} {
+	for _, stmt := range []*sql.Stmt{w.insert, w.selectFact, w.insertLink, w.insertWindow, w.insertReqTime, w.insertMsgTime, w.insertOutput} {
 		if stmt != nil {
 			_ = stmt.Close()
 		}
@@ -219,23 +219,23 @@ func validFactTokens(e meter.Event) bool {
 }
 
 func (w *writer) mergeExistingFact(file string, e meter.Event) (meter.Event, error) {
-	if w.selectRaw == nil {
-		stmt, err := w.tx.PrepareContext(w.ctx, "SELECT raw FROM facts WHERE file=? AND id=?")
+	if w.selectFact == nil {
+		stmt, err := w.tx.PrepareContext(w.ctx, "SELECT "+storedColumns+" FROM facts WHERE file=? AND id=?")
 		if err != nil {
 			return e, err
 		}
-		w.selectRaw = stmt
+		w.selectFact = stmt
 	}
-	var raw []byte
-	err := w.selectRaw.QueryRowContext(w.ctx, file, e.ID).Scan(&raw)
+	var stored storedEvent
+	err := w.selectFact.QueryRowContext(w.ctx, file, e.ID).Scan(stored.places()...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, nil
 	}
 	if err != nil {
 		return e, err
 	}
-	var before meter.Event
-	if err = json.Unmarshal(raw, &before); err != nil {
+	before, err := stored.event()
+	if err != nil {
 		return e, err
 	}
 	if e.Client == "claude" {
@@ -262,7 +262,7 @@ func (w *writer) writeFact(ch change, e meter.Event) error {
 func (w *writer) storeFact(file string, e meter.Event) error {
 	a := w.prefs.Resolve(e)
 	nano, price := w.prefs.Estimate(e)
-	raw, err := json.Marshal(e)
+	raw, err := packEvent(e)
 	if err != nil {
 		return err
 	}

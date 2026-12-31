@@ -135,19 +135,23 @@ func TestProfileReplayAndForkIsolation(t *testing.T) {
 	if r := read(t, db, Filter{}); r.Totals.Total != 5 {
 		t.Fatalf("duplicate total: %d", r.Totals.Total)
 	}
-	rows, err := db.db.QueryContext(t.Context(), "SELECT raw FROM facts")
+	rows, err := db.db.QueryContext(t.Context(), "SELECT "+storedColumns+" FROM facts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	var metered, activity int
 	for rows.Next() {
-		var raw []byte
-		var event meter.Event
-		if err := rows.Scan(&raw); err != nil {
+		var stored storedEvent
+		if err := rows.Scan(stored.places()...); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(raw, &event); err != nil {
+		event, err := stored.event()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(event)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if event.Profile != defaultStatus.Profile && event.Profile != workStatus.Profile || event.ExtraProfile != (event.Profile == workStatus.Profile) || strings.Contains(string(raw), "private-") {

@@ -221,7 +221,7 @@ func (h *claudeHome) ageStates(more func(*stream)) {
 	h.Helper()
 	p := h.scan.prefs
 	h.exec(`UPDATE facts SET provider='anthropic',connection='default',
- raw=CAST(json_set(CAST(raw AS TEXT),'$.provider','anthropic','$.connection','default') AS BLOB)`)
+ raw=CAST(json_replace(CAST(raw AS TEXT),'$.provider','anthropic','$.connection','default') AS BLOB)`)
 	for key, st := range h.scan.states {
 		st.ClaudeRouteRead, st.ClaudeRoute, st.ClaudeRouteSummary, st.ClaudeInherited = false, adapter.ClaudeRoute{}, adapter.ClaudeRouteSummary{}, adapter.ClaudeRoute{}
 		more(&st)

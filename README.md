@@ -36,7 +36,7 @@ Tokenbit is written in **pure Go**, without cgo. [MyGo](https://github.com/egois
 | Memory | less than 100 MB on a Mac once the window is closed, less than 200 MB on Windows with the window open |
 | Processor | less than 1% of one core on a Mac while your tools rest |
 | Processes | one; a quota check may start the command of its tool for a moment |
-| Disk | about 3.3 MB for every 1,000 requests that it knows |
+| Disk | about 2.1 MB for every 1,000 requests that it knows |
 
 Memory and processor are measured again before every release, on a clean Mac and a clean Windows computer with the sample data. The first start reads all your logs: it keeps the processor busy for a while, and more of the memory until you quit Tokenbit.
 

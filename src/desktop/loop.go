@@ -130,6 +130,13 @@ func (d *loop) startWorkers(ctx context.Context, roots []index.Root) func() {
 	d.beside.Go(func() { d.rest.follow(run, localReady) })
 	d.beside.Go(func() { serve(run, d.writer, d.seen) })
 	d.beside.Go(func() { _ = d.writer.RunAdapters(run, localReady, notify) }) // without it, only the adapters stand still
+	d.beside.Go(func() {
+		select {
+		case <-run.Done():
+		case <-localReady:
+			_ = d.writer.Compact(run) // without it, the index only stays larger
+		}
+	})
 	d.refresh.readAll = func(quotaDone <-chan struct{}) { d.beside.Go(func() { d.refresh.readAgain(run, quotaDone) }) }
 	go func() {
 		defer close(d.quotaDone)

@@ -136,7 +136,10 @@ func applyBillingCycleRange(q Request, p meter.Preferences, f *Filter, e *Econom
 }
 
 func (r *Report) economics(ctx context.Context, tx *sql.Tx, q Request, p meter.Preferences) error {
-	e, f := r.Economics, r.Filter
+	e := r.Economics
+	r.Filter.kept = r.keepReadings(q.Now)
+	defer func() { r.Filter.kept = nil }()
+	f := r.Filter
 	_, totals, err := groupedContext(ctx, tx, f)
 	if err != nil {
 		return err
@@ -383,11 +386,14 @@ func budgetSeries(ctx context.Context, tx *sql.Tx, q seriesQuery) ([][]meter.Sam
 func loadScopeCounts(ctx context.Context, tx *sql.Tx, f seriesQuery) ([]scopeCount, error) {
 	// Count from the index first. Avoid fetching BLOBs for other accounts
 	// and repeated growth of what is often a month of dense observations.
-	having, filters := poolFilter(f)
+	pools, filters := poolFilter(f)
 	args := append([]any{f.From.UnixMilli(), f.Until.UnixMilli()}, filters...)
 	var q strings.Builder
-	q.WriteString("SELECT scope,count(*) FROM windows WHERE stamp>=? AND stamp<? GROUP BY scope")
-	q.WriteString(having)
+	q.WriteString(eachScope)
+	q.WriteString("SELECT scopes.scope,(SELECT count(*) FROM windows WHERE scope=scopes.scope AND stamp>=? AND stamp<?) AS readings")
+	q.WriteString(" FROM scopes WHERE scopes.scope IS NOT NULL AND readings>0")
+	q.WriteString(pools)
+	q.WriteString(" ORDER BY scopes.scope")
 	scopes, err := tx.QueryContext(ctx, q.String(), args...)
 	if err != nil {
 		return nil, err
@@ -405,7 +411,7 @@ func loadScopeCounts(ctx context.Context, tx *sql.Tx, f seriesQuery) ([]scopeCou
 }
 
 func poolReadings(ctx context.Context, stmt *sql.Stmt, f Filter, sc scopeCount, live meter.Window) ([]meter.Sample, error) {
-	groups, err := scanPoolReadingGroups(ctx, stmt, sc, f.From.UnixMilli(), f.Until.UnixMilli())
+	groups, err := f.kept.read(ctx, stmt, sc, f.From.UnixMilli(), f.Until.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -434,6 +440,14 @@ func scanPoolReadingGroups(ctx context.Context, stmt *sql.Stmt, sc scopeCount, f
 			appendPoolSample(groups, &count, a)
 		}
 	}
+	// The database indexes milliseconds. Preserve the true order of
+	// sub-millisecond readings from different streams inside a bucket.
+	compareTime := func(a, b meter.Sample) int { return a.AsOf.Compare(b.AsOf) }
+	for _, list := range groups {
+		if !slices.IsSortedFunc(list, compareTime) {
+			slices.SortStableFunc(list, compareTime)
+		}
+	}
 	return groups, rows.Err()
 }
 
@@ -460,13 +474,7 @@ func decodePoolSample(data []byte, local int64) (meter.Sample, bool, error) {
 
 func selectBestPoolSeries(groups map[seriesKey][]meter.Sample, until time.Time, live meter.Window) []meter.Sample {
 	var chosen []meter.Sample
-	compareTime := func(a, b meter.Sample) int { return a.AsOf.Compare(b.AsOf) }
 	for k, list := range groups {
-		// The database indexes milliseconds. Preserve the true order of
-		// sub-millisecond readings from different streams inside a bucket.
-		if !slices.IsSortedFunc(list, compareTime) {
-			slices.SortStableFunc(list, compareTime)
-		}
 		if len(chosen) == 0 || prefersPoolSeries(k, list[len(list)-1], chosen[len(chosen)-1], until, live) {
 			chosen = list
 		}

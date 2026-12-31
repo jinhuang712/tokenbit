@@ -125,14 +125,21 @@ func stoppedReason(state quota.State) string {
 	return "refresh_disabled"
 }
 
+// eachScope lists the scopes of the readings as "scopes". It goes from one to the
+// next through the index, as there are thousands of readings for each.
+const eachScope = `WITH RECURSIVE scopes(scope) AS (SELECT min(scope) FROM windows
+ UNION ALL SELECT (SELECT min(w.scope) FROM windows w WHERE w.scope>scopes.scope) FROM scopes WHERE scopes.scope IS NOT NULL)
+`
+
 // Account and subscription are part of Sample.Group. Apply these filters
 // once per pool, not once per stored snapshot. Client and profile can differ
 // inside the same pool and must still be selected before grouping.
+// The conditions go into a query that starts with eachScope.
 func poolFilter(f seriesQuery) (string, []any) {
 	var terms []string
 	var args []any
 	of := func(field string) string {
-		return "json_extract((SELECT CAST(w.sample AS TEXT) FROM windows w WHERE w.scope=windows.scope LIMIT 1),'$." + field + "')"
+		return "json_extract((SELECT CAST(w.sample AS TEXT) FROM windows w WHERE w.scope=scopes.scope LIMIT 1),'$." + field + "')"
 	}
 	add := func(field string, v any) {
 		terms = append(terms, of(field)+"=?")
@@ -151,7 +158,7 @@ func poolFilter(f seriesQuery) (string, []any) {
 	if len(terms) == 0 {
 		return "", nil
 	}
-	return " HAVING " + strings.Join(terms, " AND "), args
+	return " AND " + strings.Join(terms, " AND "), args
 }
 
 // Claim once per shared account, pool and reset, before posting to the OS.

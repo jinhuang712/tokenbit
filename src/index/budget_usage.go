@@ -129,7 +129,7 @@ func (b budgetUsage) loadBound(ctx context.Context, tx *sql.Tx, f Filter, plan b
 	q.WriteString(` FROM ledger`)
 	q.WriteString(clause)
 	q.WriteString(` AND measured AND binding='local_binding' AND kind='included'
- AND account NOT IN ('','unknown','multiple') AND subscription IN ('chatgpt','claude','opencode-go')
+ AND account NOT IN ('','unknown','multiple') AND subscription IN ('chatgpt','claude','opencode-go') AND subscription NOT IN ` + unknownNames + `
  ORDER BY stamp`)
 	return b.loadStream(ctx, tx, plan.bounds, q.String(), args)
 }
@@ -183,7 +183,7 @@ func (b budgetUsage) loadCodexProxy(ctx context.Context, tx *sql.Tx, f Filter, p
 	q.WriteString(budgetUsageColumns)
 	q.WriteString(` FROM ledger`)
 	q.WriteString(clause)
-	q.WriteString(` AND measured AND client='codex' AND provider IN ('openai','default') AND connection IN ('openai','default')
+	q.WriteString(` AND measured AND client||'|'||connection IN ('codex|openai','codex|default') AND client='codex' AND provider IN ('openai','default') AND connection IN ('openai','default')
  AND subscription='unknown' AND kind='unknown' AND binding='no_billing_evidence'
  AND account='unknown' AND account_basis='creator_only'
  AND creator NOT IN ('','unknown','multiple') AND profile NOT IN ('','multiple')

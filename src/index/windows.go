@@ -25,7 +25,7 @@ type windowSeriesScope struct {
 type windowSQLFilter struct {
 	scopeClause string
 	scopeArgs   []any
-	having      string
+	poolClause  string
 	poolArgs    []any
 }
 
@@ -49,7 +49,7 @@ func buildWindowSQLFilter(f Filter, opts windowQueryOptions) windowSQLFilter {
 	if opts.desktop {
 		return windowSQLFilter{}
 	}
-	having, poolArgs := poolFilter(seriesQuery{Filter: f})
+	poolClause, poolArgs := poolFilter(seriesQuery{Filter: f})
 	var b strings.Builder
 	var args []any
 	for _, pair := range [][2]string{{"client", f.Client}, {"profile", f.Profile}} {
@@ -60,16 +60,17 @@ func buildWindowSQLFilter(f Filter, opts windowQueryOptions) windowSQLFilter {
 			args = append(args, pair[1])
 		}
 	}
-	return windowSQLFilter{scopeClause: b.String(), scopeArgs: args, having: having, poolArgs: poolArgs}
+	return windowSQLFilter{scopeClause: b.String(), scopeArgs: args, poolClause: poolClause, poolArgs: poolArgs}
 }
 
 func listWindowScopes(ctx context.Context, tx *sql.Tx, now time.Time, filter windowSQLFilter) ([]windowSeriesScope, error) {
 	var b strings.Builder
-	b.WriteString("SELECT scope,max(stamp) FROM windows WHERE stamp<=?")
+	b.WriteString(eachScope)
+	b.WriteString("SELECT scopes.scope,(SELECT max(stamp) FROM windows WHERE scope=scopes.scope AND stamp<=?")
 	b.WriteString(filter.scopeClause)
-	b.WriteString(" GROUP BY scope")
-	b.WriteString(filter.having)
-	b.WriteString(" ORDER BY scope")
+	b.WriteString(") AS latest FROM scopes WHERE scopes.scope IS NOT NULL AND latest IS NOT NULL")
+	b.WriteString(filter.poolClause)
+	b.WriteString(" ORDER BY scopes.scope")
 	params := append([]any{now.UnixMilli()}, filter.scopeArgs...)
 	params = append(params, filter.poolArgs...)
 	rows, err := tx.QueryContext(ctx, b.String(), params...)

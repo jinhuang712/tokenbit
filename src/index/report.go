@@ -37,6 +37,7 @@ type Filter struct {
 	catalog  *meter.Catalog // tells what points to a subscription; nil for the built-in one
 	accounts string         // see PickAccount, sorted lines of a subscription and an account
 	unnamed  *accountTimes  // of the picked accounts, found by each query
+	kept     *keptReadings  // while the economics are worked out
 }
 
 func (f Filter) described() meter.Catalog {

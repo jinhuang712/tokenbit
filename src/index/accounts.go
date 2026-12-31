@@ -3,7 +3,6 @@ package index
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -162,23 +161,24 @@ func findReplayedResponses(ctx context.Context, tx *sql.Tx, prefs *meter.Prefere
 // the charge through the normal trend triggers in this same transaction.
 func alignResponse(ctx context.Context, tx *sql.Tx, id string, prefs meter.Preferences) error {
 	var original, measurement, profile, creator, request string
-	var raw, counters []byte
+	var raw, counters storedEvent
 	var a meter.Attribution
+	places := append([]any{&original, &measurement, &profile, &creator, &request, &a.Account, &a.AccountBasis, &a.Subscription, &a.Kind, &a.Basis}, raw.places()...)
 	err := tx.QueryRowContext(ctx, `
- SELECT o.file,o.raw,m.file,m.raw,l.profile,l.creator,l.request_account,l.account,l.account_basis,l.subscription,l.kind,l.binding
+ SELECT o.file,m.file,l.profile,l.creator,l.request_account,l.account,l.account_basis,l.subscription,l.kind,l.binding,`+storedColumnsOf("o")+","+storedColumnsOf("m")+`
  FROM ledger l JOIN facts o ON o.id=l.id JOIN facts m ON m.rowid=(
      SELECT rowid FROM facts WHERE id=l.id AND measured ORDER BY comparable DESC,stamp,file LIMIT 1
  )
- WHERE l.id=? AND o.measured ORDER BY o.stamp,o.comparable DESC,o.file LIMIT 1`, id).Scan(
-		&original, &raw, &measurement, &counters, &profile, &creator, &request, &a.Account, &a.AccountBasis, &a.Subscription, &a.Kind, &a.Basis)
+ WHERE l.id=? AND o.measured ORDER BY o.stamp,o.comparable DESC,o.file LIMIT 1`, id).Scan(append(places, counters.places()...)...)
 	if err != nil {
 		return err
 	}
-	var first, best meter.Event
-	if err = json.Unmarshal(raw, &first); err != nil {
+	first, err := raw.event()
+	if err != nil {
 		return err
 	}
-	if err = json.Unmarshal(counters, &best); err != nil {
+	best, err := counters.event()
+	if err != nil {
 		return err
 	}
 	e := mergeResponse(first, best)
@@ -230,7 +230,7 @@ func (w *writer) reprice() error {
 }
 
 func (w *writer) scanRepriceBatch(after int64) ([]repriceUpdate, int64, error) {
-	rows, err := w.tx.QueryContext(w.ctx, "SELECT rowid,raw,subscription,kind,binding,nano,price,account,account_basis FROM facts WHERE rowid>? ORDER BY rowid LIMIT 512", after)
+	rows, err := w.tx.QueryContext(w.ctx, "SELECT rowid,subscription,kind,binding,nano,price,account,account_basis,"+storedColumns+" FROM facts WHERE rowid>? ORDER BY rowid LIMIT 512", after)
 	if err != nil {
 		return nil, after, err
 	}
@@ -252,14 +252,14 @@ func (w *writer) scanRepriceBatch(after int64) ([]repriceUpdate, int64, error) {
 
 func (w *writer) checkFactReprice(rows *sql.Rows) (repriceUpdate, int64, bool, error) {
 	var rowid int64
-	var raw []byte
+	var stored storedEvent
 	var prevAccount, prevBasis, prevSub, prevKind, prevBinding, prevPrice string
 	var prevNano *int64
-	if err := rows.Scan(&rowid, &raw, &prevSub, &prevKind, &prevBinding, &prevNano, &prevPrice, &prevAccount, &prevBasis); err != nil {
+	if err := rows.Scan(append([]any{&rowid, &prevSub, &prevKind, &prevBinding, &prevNano, &prevPrice, &prevAccount, &prevBasis}, stored.places()...)...); err != nil {
 		return repriceUpdate{}, 0, false, err
 	}
-	var e meter.Event
-	if err := json.Unmarshal(raw, &e); err != nil {
+	e, err := stored.event()
+	if err != nil {
 		return repriceUpdate{}, rowid, false, err
 	}
 	attr := w.prefs.Resolve(e)
